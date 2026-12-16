@@ -778,6 +778,8 @@ class TestCARATPQInvariants(unittest.TestCase):
             self.assertEqual(tr_cli_cfg.cfg.norm_lut_dtype, "fp32")
 
     def test_wheel_packaging_includes_cpp_and_pytyped(self) -> None:
+        import tomllib
+
         cpp_file = ROOT / "carat_pq" / "_carat_cpu_adc.cpp"
         pytyped_file = ROOT / "carat_pq" / "py.typed"
         main_file = ROOT / "carat_pq" / "__main__.py"
@@ -787,6 +789,12 @@ class TestCARATPQInvariants(unittest.TestCase):
         self.assertTrue(main_file.exists())
         self.assertIn('carat_pq = ["*.cpp", "py.typed"]', pyproject_txt)
         self.assertIn('carat-pq = "carat_pq.cli:main"', pyproject_txt)
+        parsed_toml = tomllib.loads(pyproject_txt)
+        proj = parsed_toml["project"]
+        self.assertEqual(proj["name"], "carat-pq")
+        self.assertIsInstance(proj["dependencies"], list)
+        self.assertTrue(all(isinstance(d, str) for d in proj["dependencies"]))
+        self.assertTrue(all(isinstance(v, str) and v.startswith("https://") for v in proj["urls"].values()))
 
     def test_repo_hygiene_zero_local_path_or_secret_leaks(self) -> None:
         forbidden_patterns = [
