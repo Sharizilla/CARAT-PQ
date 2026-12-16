@@ -1,0 +1,45 @@
+name: CARAT-PQ CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  unit-tests-sdk-examples-and-strict-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install lightweight CPU dependencies & build wheel package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install "numpy>=1.24.0" "faiss-cpu>=1.8.0" "safetensors>=0.4.0" "PyYAML>=6.0" "tqdm>=4.65.0"
+          python -m pip install --no-deps .
+
+      - name: Run 21/21 mathematical, hardware-FP16, config, progress, CLI, packaging & hygiene unit tests
+        run: |
+          python -m unittest discover -s tests -v
+
+      - name: Verify installed CLI, python -m carat_pq, and runnable zero-dataset examples
+        run: |
+          carat-pq info
+          python -m carat_pq demo
+          python examples/01_quickstart_zero_reindex.py
+          python examples/02_hybrid_streaming_shards.py
+          python examples/03_custom_research_extension.py
+
+      - name: Run pure-stdlib zero-dependency strict JSON & repo hygiene auditor
+        run: |
+          python -I scripts/audit_paper_numbers.py --strict
+          test -z "$(git status --porcelain)"

@@ -1,0 +1,25 @@
+# Byte-compiled / C++ shared library build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.o
+build/
+dist/
+.eggs/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Local dataset/embedding caches, exported HF weights, and under-review paper LaTeX/PDFs
+cache/
+checkpoints/
+paper/
+data/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/

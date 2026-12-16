@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use CARAT-PQ in your research or vector database systems, please cite the following work."
+title: "Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases"
+type: software
+version: "1.0.0"
+doi: "10.5281/zenodo.25265412"
+date-released: "2026-12-16"
+license: MIT
+url: "https://github.com/Sharizilla/CARAT-PQ"
+repository-code: "https://github.com/Sharizilla/CARAT-PQ"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25265412"
+    description: "Zenodo Software Archive (v1.0.0)"
+  - type: doi
+    value: "10.5281/zenodo.25265417"
+    description: "Zenodo Preprint"
+authors:
+  - family-names: "Chen"
+    given-names: "Hao"
+    orcid: "https://orcid.org/0009-0003-4621-4944"
+keywords:
+  - vector-databases
+  - product-quantization
+  - approximate-nearest-neighbor-search
+  - backward-compatible-representation-learning
+  - retrieval-augmented-generation
+  - cross-modal-retrieval

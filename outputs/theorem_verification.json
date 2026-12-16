@@ -1,0 +1,81 @@
+{
+  "provenance": {
+    "carat_pq_version": "1.0.0",
+    "git_commit": "16963a6",
+    "seed": 42,
+    "cmd": "verify_theorems.py --no-tqdm",
+    "python_version": "3.11.14",
+    "numpy_version": "2.3.5",
+    "torch_version": "2.9.1+cu130"
+  },
+  "status": "ALL_THEOREMS_VERIFIED_ZERO_VIOLATIONS",
+  "Theorem_1": {
+    "ky_fan_nullspace_lower_bound": 0.01097541305569997,
+    "ky_fan_attained_pca_loss": 0.010975413055699977,
+    "ky_fan_fraction_of_total_variance": 0.020933548700362816,
+    "empirical_procrustes_projection_loss": 0.017243303752885707,
+    "empirical_procrustes_quantized_cal_loss": 0.017414321651845473,
+    "ky_fan_inequality_verified": true,
+    "modality_cone_gap_norm_siglip2": 1.0396943501252573,
+    "q2l_cone_drift_norm": 1.1798909654610408,
+    "q2l_cone_drift_quantized_cal_norm": 1.093736475719823,
+    "carat_out_of_sample_gallery_drift_norm": 0.02359775429370849,
+    "carat_out_of_sample_cone_cosine": 0.9994284301743435,
+    "carat_stage1_cal_identity_residual": 1.9140772356399548e-08,
+    "legacy_subspace_rank": 512,
+    "observed_nonempty_voronoi_cells": 127,
+    "theoretical_voronoi_span_upper_bound": 638,
+    "carat_voronoi_lifted_span_rank": 638,
+    "single_table_adc_max_abs_error": 1.7881393432617188e-07
+  },
+  "Theorem_2": {
+    "eta_mmse_star": 0.6022230139865768,
+    "quadratic_risk_at_eta_star": 0.28630454025638447,
+    "quadratic_risk_strictly_minimal": true,
+    "stiefel_gamma0_norm_lut_exactness": {
+      "max_abs_norm2_error": 7.974704652191633e-08,
+      "mean_rel_norm_error": 2.667529304249259e-08,
+      "max_error_to_kantorovich_bound_ratio": 0.0
+    },
+    "tempered_gamma035_norm_lut_tightness": {
+      "max_abs_norm2_error": 0.016314861208371667,
+      "mean_rel_norm_error": 0.002267755510313853,
+      "max_error_to_kantorovich_bound_ratio": 0.11484089925699108
+    },
+    "fp16_ieee754_rounding_bound": {
+      "unit_roundoff_fp16": 0.00048828125,
+      "max_abs_fp16_norm2_rounding_error": 8.653150871396065e-05,
+      "max_ratio_to_ieee754_bound": 0.23350092305974765
+    }
+  },
+  "Theorem_3": {
+    "n_cells": 256,
+    "n_cal_samples": 90,
+    "observed_cells_count": 58,
+    "empty_cells_count": 198,
+    "empty_cells_fraction": 0.7734375,
+    "delta_B_rank": 57,
+    "rho_b_effective_lower_bound": 10.045295088093356,
+    "empirical_lambda_min_H": 10.266946700166905,
+    "empirical_lambda_max_H": 29.723979020628946,
+    "theoretical_lambda_max_bound": 38.045295088093354,
+    "delta_B_frobenius_norm": 0.08838112993318706,
+    "frobenius_upper_bound": 0.19609374781161365,
+    "empty_cell_harmonic_identity_max_error": 2.1311063296808e-18,
+    "antipodal_extreme_degree_harmonic_error": 6.938893903907228e-18
+  },
+  "Proposition_1": {
+    "metadata_mb_at_10k": 5.0,
+    "metadata_mb_at_50k": 5.0,
+    "exact_resident_floats_formula_verified": true,
+    "scale_invariant_metadata_verified": true,
+    "homogeneous_20_80_shard_top100_share": 0.19828125,
+    "closed_form_spearman_gumbel_fiqa": {
+      "rho_old": 0.8699125647544861,
+      "rho_new": 0.9311712384223938,
+      "beta_snr_star": 1.070419345747922,
+      "gamma_snr_star": 1.070419345747922,
+      "tau_ev_star": 0.3076174929843493
+    }
+  }
+}

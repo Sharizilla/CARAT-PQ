@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "carat-pq"
+version = "1.0.0"
+description = "CARAT-PQ: Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+  {name = "Hao Chen"}
+]
+keywords = [
+  "vector-database",
+  "product-quantization",
+  "faiss",
+  "approximate-nearest-neighbor-search",
+  "retrieval-augmented-generation",
+  "backward-compatible-learning",
+]
+dependencies = [
+  "numpy>=1.24.0",
+  "torch>=2.1.0",
+  "faiss-cpu>=1.8.0",
+  "safetensors>=0.4.0",
+]
+
+[project.optional-dependencies]
+bench = [
+  "transformers>=4.40.0",
+  "huggingface_hub>=0.23.0",
+  "pyarrow>=14.0.0",
+  "Pillow>=10.0.0",
+  "matplotlib>=3.7.0",
+  "PyYAML>=6.0",
+  "tqdm>=4.65.0",
+]
+
+[project.scripts]
+carat-pq = "carat_pq.cli:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["carat_pq*"]
+
+[tool.setuptools.package-data]
+carat_pq = ["*.cpp", "py.typed"]

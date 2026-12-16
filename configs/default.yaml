@@ -1,0 +1,98 @@
+# Universal Zero-Tuning Hyperparameter Preset & Paper Reproduction Registry for CARAT-PQ
+# Every benchmark in the IEEE TKDE manuscript uses this single preset without per-dataset tuning.
+# `carat_pq_config` keys map 1:1 to `carat_pq.CARATPQConfig(**cfg["carat_pq_config"])`.
+
+project:
+  name: CARAT-PQ
+  version: "1.0.0"
+  format_version: carat_pq_v1
+
+carat_pq_config:
+  cov_shrinkage: 0.35            # Ledoit-Wolf shrinkage coefficient \alpha
+  lambda_pq: 0.50                # Anisotropic PQ quantization noise weight \lambda_{pq}
+  polar_gamma: 0.35              # Base spectral tempering exponent \gamma_0
+  kappa_max: 2.5                 # Condition number cap for tempered polar singular spectrum
+  adaptive_cone_isometry: true   # Closed-form dimensional cone-isometry interpolation ansatz \omega_{iso}
+  use_voronoi_bias: true         # Voronoi graph-Laplacian resolvent cell-center lifting (Theorem 3)
+  use_voronoi_lowrank: false     # Keep local_rank=0 for exact O(1) single-table residual ADC (Theorem 1c)
+  local_rank: 0
+  knn_graph: 16                  # Centroid k-NN affinity graph degree k_G
+  graph_tau: 16.0                # Heat-kernel cosine affinity temperature \tau_G
+  bias_prior: 10.0               # Cell-center shrinkage strength \rho_b > 0 (\rho_{b,eff} = \rho_b / (1 - \omega_{iso}))
+  bias_laplacian: 12.0           # Normalized graph-Laplacian smoothness weight \lambda_G >= 0
+  slope_prior: 160.0             # Optional local-slope shrinkage (used only when local_rank > 0 in ablation)
+  slope_laplacian: 40.0          # Optional local-slope Laplacian smoothness (used only when local_rank > 0)
+  routing_mode: native           # Direct routing against unit lifted centroids \nu_c^{(1)} \in S^{d_1-1}
+  use_norm_lut: true             # Stiefel-exact static K_c x M x 256 norm lookup table S_c[m,b] (Theorem 2b)
+  norm_lut_dtype: fp32           # SDK & main-table default FP32; CLI & exported .safetensors operators use "fp16" (50% LUT RAM savings)
+  norm_eps: 1.0e-6
+
+environment_variables:
+  CARAT_DATA_ROOT: "~/work/datasets/retrieval"
+  CARAT_MODEL_ROOT: "~/work/models"
+  CARAT_BEIR_ROOT: "~/work/datasets/beir"
+  CARAT_TEXT_MODEL_ROOT: "~/work/models/text_rag"
+  CARAT_CACHE_ROOT: "./cache"
+  CARAT_SO_CACHE_DIR: "~/.cache/carat_pq"
+
+reproduction_registry:
+  theorem_witnesses:
+    script: scripts/verify_theorems.py
+    outputs:
+      - outputs/theorem_verification.json
+    paper_artifacts:
+      - "Table S-I (Automated Numerical Witnesses for Theorems 1-3 & Proposition 1)"
+      - "Fig. S-1 (Visual Tightness Bounds)"
+
+  vision_openset_crossmodal:
+    script: benchmarks/run_vision_and_crossmodal.py
+    prerequisite: benchmarks/extract_vision_features.py
+    outputs:
+      - outputs/vision_and_crossmodal.json
+      - outputs/voronoi_routing_1m.json
+    paper_artifacts:
+      - "Table 3 (DomainNet, SOP 80k Open-Set, MSCOCO Zero-Shot T2I)"
+      - "Table 5 Top (8-Way Architectural Stepwise Ablation)"
+      - "Fig. S-2 (1M Voronoi Routing Sweeps)"
+
+  dual_track_1m:
+    script: benchmarks/run_1m_dual_track.py
+    prerequisite: benchmarks/extract_vision_features.py
+    outputs:
+      - outputs/dual_track_1m_benchmark.json
+    paper_artifacts:
+      - "Table S-II (1M CPU vs. CPU & GPU vs. GPU Apples-to-Apples)"
+
+  beir_text_rag_and_hybrid:
+    script: benchmarks/run_beir_rag_and_hybrid.py
+    prerequisite: self_contained_auto_extract
+    outputs:
+      - outputs/beir_text_rag_and_hybrid.json
+    paper_artifacts:
+      - "Table 2 (BEIR FiQA, SCIDOCS, Quora-523k)"
+      - "Fig. 3 & Table S-IV (0% -> 100% Zero-Constant Hybrid Streaming Ingestion)"
+
+  production_10m_and_significance:
+    script: benchmarks/run_10m_production_and_stats.py
+    prerequisite:
+      - benchmarks/extract_vision_features.py
+      - benchmarks/run_beir_rag_and_hybrid.py
+    outputs:
+      - outputs/production_10m_and_stats.json
+    paper_artifacts:
+      - "Table 4 & Fig. 2 (10M IVF4096-OPQ64 Visual & Zero-Shot T2I Dual-Track)"
+      - "Table 5 Bottom (5-Seed Paired Student t-Tests)"
+      - "Table S-III (Quantizer Granularity PQ32/64 vs. OPQ32/64 & N_cal Sweeps)"
+
+  nq1m_fp16_ood_and_plateaus:
+    script: benchmarks/run_nq1m_fp16_ood_plateaus.py
+    prerequisite:
+      - benchmarks/extract_vision_features.py
+      - benchmarks/run_beir_rag_and_hybrid.py
+      - benchmarks/run_10m_production_and_stats.py
+    outputs:
+      - outputs/nq1m_fp16_ood_plateaus.json
+    paper_artifacts:
+      - "Table 2 (BEIR NFCorpus & SciFact)"
+      - "Table 6 & Table S-V (BEIR NQ-1M 1,000,000 Real Wikipedia Passages, Hardware FP16 Parity & Stage Breakdown, Cross-Domain OOD Calibration)"
+      - "Fig. 4 & Fig. S-3 (24-Point Continuous Hyperparameter Sensitivity Plateaus)"
