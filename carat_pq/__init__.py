@@ -11,6 +11,12 @@ from .faiss_pq_index import (
     build_faiss_ivfpq_snapshot,
     load_faiss_ivfpq_snapshot,
 )
+from .hub import (
+    DEFAULT_HF_REPO_ID,
+    download_hub_operator,
+    fetch_hub_manifest,
+    list_hub_operators,
+)
 from .metrics import evaluate_retrieval
 from .progress import (
     AdaptiveProgress,
@@ -27,7 +33,7 @@ from .progress import (
     worker_init_fn,
 )
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 __all__ = [
     "__version__",
@@ -35,17 +41,21 @@ __all__ = [
     "CARATPQConfig",
     "CARATPQTransport",
     "CompressedPQSnapshot",
+    "DEFAULT_HF_REPO_ID",
     "MetricsLogger",
     "add_progress_args",
     "build_faiss_ivfpq_snapshot",
     "collect_run_metadata",
     "compute_spearman_gumbel_fusion_weights",
     "configure_cpu_threads",
+    "download_hub_operator",
     "ensure_cached_beir_features",
     "ensure_cached_visual_features",
     "evaluate_retrieval",
+    "fetch_hub_manifest",
     "fuse_hybrid_shard_scores",
     "gpu_peak_mem_mb",
+    "list_hub_operators",
     "load_faiss_ivfpq_snapshot",
     "print_stage",
     "reset_gpu_peak_mem",

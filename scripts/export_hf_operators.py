@@ -274,11 +274,11 @@ tags:
   - cross-modal-retrieval
 ---
 
-# CARAT-PQ: Pre-Calibrated Zero-Reindex Codebook-Adjoint Transport Operators (`v1.0.0`)
+# CARAT-PQ: Pre-Calibrated Zero-Reindex Codebook-Adjoint Transport Operators (`v1.0.1`)
 
 This repository hosts all **{len(manifest_entries)} pre-calibrated `.safetensors` CARAT-PQ operators** (`{manifest_obj['total_size_mib']:.2f} MiB` total, hardware `FP16` static norm lookup tables `S_lut`) for **CARAT-PQ** (*Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases*).
 
-- **Code & Benchmark Suite:** [`https://github.com/Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ) (Zenodo Software `v1.0.0`: [`10.5281/zenodo.25265412`](https://doi.org/10.5281/zenodo.25265412))
+- **Code & Benchmark Suite:** [`https://github.com/Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ) (Zenodo Software `v1.0.1`: [`10.5281/zenodo.25269960`](https://doi.org/10.5281/zenodo.25269960))
 - **Preprint & Supplementary Proofs:** [`10.5281/zenodo.25265417`](https://doi.org/10.5281/zenodo.25265417)
 
 ## Contents & Integrity Verification
@@ -292,18 +292,29 @@ This repository hosts all **{len(manifest_entries)} pre-calibrated `.safetensors
 - `SHA256SUMS.txt`: Verifiable via `sha256sum -c SHA256SUMS.txt`.
 - **Memory Accounting (`metadata_mb_active` vs. `.safetensors` Size):** Online C++17 `search_cpu()` retains only `(W_glob_rot, h_cells, nu_native, S_lut)` (`153.50 MiB` at 10M, `33.50 MiB` on `NQ-1M` in binary `MiB = 2^20 B`), while each `.safetensors` archive (e.g., `163.51 MiB` at 10M) additionally serializes offline manifold-isometry and legacy-routing audit tensors (`W_glob` `1.50 MiB`, `mu_legacy` `8.00 MiB`, `pq_codebooks` `0.50 MiB`, plus means/bias `0.0078 MiB` = `+10.01 MiB`). Alongside the `uint8` PQ codes (`610.35 MiB` at 10M, `45.78 MiB` on `NQ-1M`), FAISS and CARAT-PQ share the identical `N x 8 B` `int64` document-ID array (`76.29 MiB` / `7.63 MiB`).
 
-## Usage
+## One-Command Pulling, SHA-256 Verification & Usage (`carat-pq` CLI & Python SDK)
+
+```bash
+# List all 23 hosted operators, verify SHA-256 + manifold invariants, and benchmark C++17/CUDA search latency (zero datasets required):
+carat-pq hub-list
+carat-pq hub-inspect beir_scifact_minilm_l6_384_to_e5_large_1024 --bench-kernel
+carat-pq hub-inspect prod10m_clip_b16_to_siglip2_b16 --bench-kernel
+
+# Or pass `hf://` directly to `carat-pq search` against a local frozen .faiss index:
+carat-pq search --faiss-index beir_nq1m_minilm_384_ivf1024_opq48.faiss --operator hf://nq1m_minilm_l6_384_to_e5_large_1024 --queries q1.npy
+```
 
 ```python
-from carat_pq import CARATPQTransport, load_faiss_ivfpq_snapshot
+from carat_pq import CARATPQTransport, list_hub_operators, load_faiss_ivfpq_snapshot
 
-# Inspect manifold tensors without an index snapshot, or bind directly to a frozen .faiss index:
-op_meta = CARATPQTransport.from_safetensors(
-    "million_scale/nq1m_minilm_l6_384_to_e5_large_1024.safetensors",
-    snapshot=None,
-)
-snap_nq1m = load_faiss_ivfpq_snapshot("beir_nq1m_minilm_384_ivf1024_opq48.faiss")
-op_meta.bind_snapshot(snap_nq1m)
+# 1. Pull & cryptographically verify any operator directly from Sanicee/CARAT-PQ (zero extra dependencies beyond core carat-pq):
+print(len(list_hub_operators()))  # 23
+op_meta = CARATPQTransport.from_hub("nq1m_minilm_l6_384_to_e5_large_1024", snapshot=None)
+
+# 2. Either mount synthetic compressed codes for instant zero-dataset kernel profiling, or bind a frozen .faiss index:
+op_meta.bind_synthetic_codes(n_docs=65536, seed=42)
+# snap_nq1m = load_faiss_ivfpq_snapshot("beir_nq1m_minilm_384_ivf1024_opq48.faiss")
+# op_meta.bind_snapshot(snap_nq1m)
 scores, ids, stats = op_meta.search_cpu(q1_queries, topk=100, nprobe=16)
 ```
 """

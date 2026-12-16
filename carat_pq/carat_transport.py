@@ -104,9 +104,11 @@ class CARATPQTransport:
 
     def __init__(self, cfg: Optional[CARATPQConfig] = None, device: str = "cuda"):
         self.cfg = cfg or CARATPQConfig()
-        self.device = torch.device(device if (device == "cpu" or torch.cuda.is_available()) else "cpu")
+        req_dev = ("cuda" if torch.cuda.is_available() else "cpu") if device == "auto" else device
+        self.device = torch.device(req_dev if (req_dev == "cpu" or torch.cuda.is_available()) else "cpu")
         self.is_fitted = False
         self.fit_stats: Dict[str, float] = {}
+        self.hub_entry: Optional[Dict[str, Any]] = None
 
     @staticmethod
     def _build_voronoi_laplacian(centroids: np.ndarray, knn: int, tau: float) -> np.ndarray:
@@ -643,6 +645,62 @@ class CARATPQTransport:
         self.has_snapshot = True
         return self
 
+    def bind_synthetic_codes(self, n_docs: int = 32768, seed: int = 42) -> CompressedPQSnapshot:
+        """Bind deterministic synthetic compressed inverted lists onto a loaded operator's real PQ codebooks.
+
+        Enables immediate zero-dataset C++17 OpenMP/F16C and PyTorch CUDA CSR search/latency verification
+        on any pre-calibrated operator pulled via :meth:`from_hub` or :meth:`from_safetensors`.
+        """
+        if not self.is_fitted:
+            raise ValueError("Operator must be fitted or loaded before calling bind_synthetic_codes()")
+        if int(n_docs) <= 0:
+            raise ValueError(f"n_docs must be >= 1, got {n_docs}")
+        import faiss
+
+        nbits = int(round(math.log2(self.B_pq)))
+        rng = np.random.default_rng(int(seed))
+        pq_cb = np.ascontiguousarray(self.pq_cb_t.detach().cpu().float().numpy(), dtype=np.float32)
+        mu_orig = np.ascontiguousarray(self.mu_legacy_t.detach().cpu().float().numpy(), dtype=np.float32)
+        r_eye = np.eye(self.d0, dtype=np.float32)
+
+        cell_assign = rng.integers(0, self.Kc, size=int(n_docs), endpoint=False)
+        all_codes = rng.integers(0, self.B_pq, size=(int(n_docs), self.M_pq), dtype=np.uint8)
+        order = np.argsort(cell_assign, kind="mergesort")
+        sorted_cells = cell_assign[order]
+        counts = np.bincount(sorted_cells, minlength=self.Kc)
+        splits = np.cumsum(counts)[:-1]
+        id_groups = np.split(order.astype(np.int64), splits)
+        code_groups = np.split(all_codes[order], splits, axis=0)
+
+        invlist_ids = [np.ascontiguousarray(g, dtype=np.int64) for g in id_groups]
+        invlist_codes = [np.ascontiguousarray(c, dtype=np.uint8).reshape(-1, self.M_pq) for c in code_groups]
+
+        quantizer = faiss.IndexFlatL2(self.d0)
+        quantizer.add(mu_orig)
+        ivfpq = faiss.IndexIVFPQ(quantizer, self.d0, self.Kc, self.M_pq, nbits)
+        ivfpq.by_residual = True
+        faiss.copy_array_to_vector(pq_cb.reshape(-1), ivfpq.pq.centroids)
+        ivfpq.is_trained = True
+
+        snap = CompressedPQSnapshot(
+            d0=self.d0,
+            nlist=self.Kc,
+            M=self.M_pq,
+            nbits=nbits,
+            use_opq=False,
+            R_opq=r_eye,
+            rot_centroids=mu_orig.copy(),
+            orig_centroids=mu_orig,
+            pq_codebooks=pq_cb,
+            invlist_ids=invlist_ids,
+            invlist_codes=invlist_codes,
+            ntotal=int(n_docs),
+            build_seconds=0.0,
+            faiss_index=ivfpq,
+        )
+        self.bind_snapshot(snap)
+        return snap
+
     @classmethod
     def from_safetensors(
         cls,
@@ -651,7 +709,14 @@ class CARATPQTransport:
         device: str = "cuda",
         override_norm_lut_dtype: Optional[Literal["fp32", "fp16"]] = None,
     ) -> "CARATPQTransport":
-        """Load a calibrated CARAT-PQ operator from .safetensors with strict structural & manifold invariant checks."""
+        """Load a calibrated CARAT-PQ operator from local .safetensors (or ``hf://`` URI) with manifold invariant checks."""
+        if isinstance(path, str) and path.strip().startswith("hf://"):
+            return cls.from_hub(
+                path.strip(),
+                snapshot=snapshot,
+                device=device,
+                override_norm_lut_dtype=override_norm_lut_dtype,
+            )
         from safetensors import safe_open
 
         in_p = Path(path)
@@ -770,6 +835,44 @@ class CARATPQTransport:
         inst.has_snapshot = False
         if snapshot is not None:
             inst.bind_snapshot(snapshot)
+        return inst
+
+    @classmethod
+    def from_hub(
+        cls,
+        operator_id_or_path: str,
+        snapshot: Optional[CompressedPQSnapshot] = None,
+        *,
+        repo_id: str = "Sanicee/CARAT-PQ",
+        revision: str = "main",
+        device: str = "auto",
+        cache_dir: Optional[str | Path] = None,
+        verify_sha256: bool = True,
+        force_download: bool = False,
+        override_norm_lut_dtype: Optional[Literal["fp32", "fp16"]] = None,
+        token: Optional[str] = None,
+        endpoint: Optional[str] = None,
+    ) -> "CARATPQTransport":
+        """Download, SHA-256 verify, and load a pre-calibrated CARAT-PQ operator from Hugging Face Hub."""
+        from .hub import download_hub_operator
+
+        local_path, entry = download_hub_operator(
+            operator_id_or_path,
+            repo_id=repo_id,
+            revision=revision,
+            cache_dir=cache_dir,
+            verify_sha256=verify_sha256,
+            force_download=force_download,
+            token=token,
+            endpoint=endpoint,
+        )
+        inst = cls.from_safetensors(
+            local_path,
+            snapshot=snapshot,
+            device=device,
+            override_norm_lut_dtype=override_norm_lut_dtype,
+        )
+        inst.hub_entry = entry
         return inst
 
     @classmethod

@@ -16,9 +16,12 @@ import torch
 from . import (
     CARATPQConfig,
     CARATPQTransport,
+    DEFAULT_HF_REPO_ID,
     __version__,
     build_faiss_ivfpq_snapshot,
     evaluate_retrieval,
+    fetch_hub_manifest,
+    list_hub_operators,
     load_faiss_ivfpq_snapshot,
 )
 from .cpu_adc_kernel import get_cpu_adc_lib
@@ -83,7 +86,17 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
 def _cmd_search(args: argparse.Namespace) -> int:
     snap = load_faiss_ivfpq_snapshot(args.faiss_index)
     device = args.backend if args.backend != "auto" else ("cuda" if torch.cuda.is_available() else "cpu")
-    tr = CARATPQTransport.from_safetensors(args.operator, snapshot=snap, device=device)
+    op_spec = str(args.operator).strip()
+    if op_spec.startswith("hf://"):
+        tr = CARATPQTransport.from_hub(
+            op_spec,
+            snapshot=snap,
+            device=device,
+            cache_dir=args.cache_dir,
+            endpoint=args.endpoint,
+        )
+    else:
+        tr = CARATPQTransport.from_safetensors(op_spec, snapshot=snap, device=device)
     queries = np.load(args.queries).astype(np.float32)
 
     t0 = time.perf_counter()
@@ -169,6 +182,136 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_hub_list(args: argparse.Namespace) -> int:
+    manifest = fetch_hub_manifest(
+        repo_id=args.repo_id,
+        cache_dir=args.cache_dir,
+        endpoint=args.endpoint,
+    )
+    ops = list_hub_operators(
+        repo_id=args.repo_id,
+        domain=args.domain,
+        cache_dir=args.cache_dir,
+        endpoint=args.endpoint,
+    )
+    compact = [
+        {
+            "suite_id": op["suite_id"],
+            "path": op["path"],
+            "domain": op["domain"],
+            "upgrade": f"{op['d0']} -> {op['d1']}",
+            "Kc": op["Kc"],
+            "M_pq": op["M_pq"],
+            "n_cal": op["n_cal"],
+            "size_mib": op["size_mib"],
+            "sha256": str(op["sha256"])[:16],
+        }
+        for op in ops
+    ]
+    print(
+        json.dumps(
+            {
+                "status": "ok",
+                "repo_id": args.repo_id,
+                "format_version": manifest.get("format_version"),
+                "matched_operators": len(compact),
+                "total_repo_operators": int(manifest.get("num_operators", len(compact))),
+                "total_repo_size_mib": manifest.get("total_size_mib"),
+                "operators": compact,
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _cmd_hub_inspect(args: argparse.Namespace) -> int:
+    if not args.all and not args.operator:
+        raise ValueError("hub-inspect requires either an <operator> suite ID/path or --all")
+    if args.all:
+        targets = [
+            str(op["suite_id"])
+            for op in list_hub_operators(
+                repo_id=args.repo_id,
+                domain=args.domain,
+                cache_dir=args.cache_dir,
+                endpoint=args.endpoint,
+            )
+        ]
+    else:
+        targets = [str(args.operator)]
+
+    results = []
+    for target in targets:
+        t0 = time.perf_counter()
+        op = CARATPQTransport.from_hub(
+            target,
+            snapshot=None,
+            repo_id=args.repo_id,
+            device=args.device,
+            cache_dir=args.cache_dir,
+            verify_sha256=True,
+            endpoint=args.endpoint,
+        )
+        load_sec = time.perf_counter() - t0
+        entry = op.hub_entry or {}
+        nu_err = float(torch.max(torch.abs(torch.linalg.norm(op.nu_native_t.float(), dim=1) - 1.0)).item())
+        max_slut = float(torch.max(torch.abs(op.S_lut_t.float())).item()) if op.S_lut_t is not None else 0.0
+        rec = {
+            "suite_id": entry.get("suite_id", target),
+            "path": entry.get("path", target),
+            "sha256_verified": True,
+            "manifold_invariants_verified": True,
+            "d0": int(op.d0),
+            "d1": int(op.d1),
+            "Kc": int(op.Kc),
+            "M_pq": int(op.M_pq),
+            "norm_lut_dtype": op.cfg.norm_lut_dtype,
+            "archive_size_mib": entry.get("size_mib"),
+            "active_resident_mib": round(float(op.fit_stats.get("metadata_mb_active", 0.0)), 3),
+            "empty_voronoi_cells": int(round(float(op.fit_stats.get("empty_voronoi_cells", 0.0)))),
+            "nu_unit_norm_max_err": round(nu_err, 7),
+            "S_lut_max_abs": round(max_slut, 4),
+            "load_and_verify_seconds": round(load_sec, 4),
+        }
+        if args.bench_kernel:
+            op.bind_synthetic_codes(n_docs=args.n_docs, seed=42)
+            rng = np.random.default_rng(42)
+            q1 = rng.standard_normal((args.n_queries, op.d1)).astype(np.float32)
+            q1 /= np.linalg.norm(q1, axis=1, keepdims=True)
+            eff_np = min(int(args.nprobe), int(op.Kc))
+            sc_cpu, id_cpu, st_cpu = op.search_cpu(q1, topk=args.topk, nprobe=eff_np)
+            prof = op.profile_cpu_breakdown(q1, topk=args.topk, nprobe=eff_np)
+            bench_info = {
+                "synthetic_n_docs": int(args.n_docs),
+                "n_queries": int(args.n_queries),
+                "nprobe": eff_np,
+                "cpu_qps": round(float(st_cpu["qps"]), 1),
+                "cpu_stage_us_per_query": {
+                    "route_us": round(float(prof["route_us_per_query"]), 2),
+                    "single_table_us": round(float(prof["table_us_per_query"]), 2),
+                    "adc_norm_scan_us": round(float(prof["scan_us_per_query"]), 2),
+                },
+            }
+            if op.device.type == "cuda" and torch.cuda.is_available():
+                sc_gpu, id_gpu, st_gpu = op.search(q1, topk=args.topk, nprobe=eff_np)
+                bench_info["gpu_qps"] = round(float(st_gpu["qps"]), 1)
+                bench_info["top1_id_agreement"] = round(float(np.mean(id_cpu[:, 0] == id_gpu[:, 0])), 4)
+                bench_info["max_abs_gpu_cpu_top1_score_diff"] = float(
+                    np.max(np.abs(sc_cpu[:, 0] - sc_gpu[:, 0]))
+                )
+            rec["kernel_benchmark"] = bench_info
+        results.append(rec)
+
+    payload = (
+        {"status": "ok", "repo_id": args.repo_id, "verified_count": len(results), "operators": results}
+        if len(results) > 1
+        else {"status": "ok", "repo_id": args.repo_id, **results[0]}
+    )
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="carat-pq",
@@ -216,12 +359,50 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_srch = sub.add_parser("search", help="Search a frozen .faiss index directly with native d1 queries")
     p_srch.add_argument("--faiss-index", required=True, help="Path to frozen legacy FAISS IVF-PQ/OPQ index")
-    p_srch.add_argument("--operator", required=True, help="Path to calibrated CARAT-PQ .safetensors operator")
+    p_srch.add_argument(
+        "--operator",
+        required=True,
+        help="Path to local .safetensors operator OR Hugging Face URI (e.g. hf://nq1m_minilm_l6_384_to_e5_large_1024)",
+    )
     p_srch.add_argument("--queries", required=True, help="Path to .npy query embeddings in target space (N_q, d1)")
     p_srch.add_argument("--topk", type=int, default=100, help="Top-K neighbors to return (default: 100)")
     p_srch.add_argument("--nprobe", type=int, default=16, help="Number of Voronoi cells to probe (default: 16)")
     p_srch.add_argument("--backend", choices=["auto", "cpu", "cuda"], default="cpu", help="Search execution engine")
     p_srch.add_argument("--out", default=None, help="Optional output .npz path for (scores, ids)")
+    p_srch.add_argument("--cache-dir", default=None, help="Optional local cache directory when --operator uses hf://")
+    p_srch.add_argument("--endpoint", default=None, help="Optional Hugging Face Hub endpoint override")
+
+    p_hl = sub.add_parser("hub-list", help="List all 23 pre-calibrated operators hosted on Hugging Face Hub")
+    p_hl.add_argument("--repo-id", default=DEFAULT_HF_REPO_ID, help=f"Hugging Face model repo (default: {DEFAULT_HF_REPO_ID})")
+    p_hl.add_argument("--domain", default=None, help="Optional substring filter (e.g. beir, vision, nq1m, 10m)")
+    p_hl.add_argument("--cache-dir", default=None, help="Optional local cache directory")
+    p_hl.add_argument("--endpoint", default=None, help="Optional Hugging Face Hub endpoint override")
+
+    p_hi = sub.add_parser(
+        "hub-inspect",
+        help="Pull, SHA-256 verify, audit manifold invariants, and optionally benchmark any Hugging Face operator",
+    )
+    p_hi.add_argument(
+        "operator",
+        nargs="?",
+        default=None,
+        help="Suite ID or relative path (e.g. beir_scifact_minilm_l6_384_to_e5_large_1024 or prod10m_clip_b16_to_siglip2_b16)",
+    )
+    p_hi.add_argument("--all", action="store_true", help="Pull and verify all operators matching --domain (or all 23)")
+    p_hi.add_argument("--repo-id", default=DEFAULT_HF_REPO_ID, help=f"Hugging Face model repo (default: {DEFAULT_HF_REPO_ID})")
+    p_hi.add_argument("--domain", default=None, help="Optional domain filter when --all is set")
+    p_hi.add_argument("--cache-dir", default=None, help="Optional local cache directory")
+    p_hi.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto", help="Verification/benchmark device")
+    p_hi.add_argument(
+        "--bench-kernel",
+        action="store_true",
+        help="Mount synthetic compressed codes onto the operator's real PQ codebooks and profile C++17/CUDA search latency",
+    )
+    p_hi.add_argument("--n-docs", type=int, default=32768, help="Synthetic inverted-list size for --bench-kernel")
+    p_hi.add_argument("--n-queries", type=int, default=128, help="Query batch size for --bench-kernel")
+    p_hi.add_argument("--nprobe", type=int, default=16, help="Voronoi cells probed during --bench-kernel")
+    p_hi.add_argument("--topk", type=int, default=100, help="Top-K candidates during --bench-kernel")
+    p_hi.add_argument("--endpoint", default=None, help="Optional Hugging Face Hub endpoint override")
 
     return parser
 
@@ -234,6 +415,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         "demo": _cmd_demo,
         "calibrate": _cmd_calibrate,
         "search": _cmd_search,
+        "hub-list": _cmd_hub_list,
+        "hub-inspect": _cmd_hub_inspect,
     }
     return dispatch[args.command](args)
 

@@ -1,11 +1,27 @@
 # CARAT-PQ Calibrated Operator Checkpoints (`safetensors`)
 
-This document describes the **23 pre-calibrated CARAT-PQ** (`carat_pq_v1`, `427.80 MiB` total) `.safetensors` codebook-adjoint transport operators hosted on Hugging Face ([`Sanicee/CARAT-PQ`](https://huggingface.co/Sanicee/CARAT-PQ)), paired with the official source repository ([`Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ), Zenodo Software `v1.0.0` DOI: [`10.5281/zenodo.25265412`](https://doi.org/10.5281/zenodo.25265412)) and preprint archive ([`10.5281/zenodo.25265417`](https://doi.org/10.5281/zenodo.25265417)).
+This document describes the **23 pre-calibrated CARAT-PQ** (`carat_pq_v1`, `427.80 MiB` total) `.safetensors` codebook-adjoint transport operators hosted on Hugging Face ([`Sanicee/CARAT-PQ`](https://huggingface.co/Sanicee/CARAT-PQ)), paired with the official source repository ([`Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ), Zenodo Software `v1.0.1` DOI: [`10.5281/zenodo.25269960`](https://doi.org/10.5281/zenodo.25269960)) and preprint archive ([`10.5281/zenodo.25265417`](https://doi.org/10.5281/zenodo.25265417)).
 
 ## Format & Security Invariants
 
 - **Zero Pickle Execution:** Every operator is stored strictly in Hugging Face `.safetensors` format (`W_glob`, `b_glob`, `mean_0`, `mean_1`, `W_glob_rot`, `h_cells`, `nu_native`, `mu_legacy`, `pq_codebooks`, and 16-bit IEEE-754 `FP16` static norm lookup table `S_lut`) with embedded JSON configuration (`config_json`) and calibration statistics (`fit_stats_json`) in the `.safetensors` metadata header (indexed by `MANIFEST.json`'s `exported_operator_config`).
-- **Deserialization Manifold Verification:** `CARATPQTransport.from_safetensors(path, snapshot=None)` supports both snapshot-free manifold inspection (verifying format version, `(d0, d1, Kc, M_pq, B_pq, d_sub)` geometry, `d1 >= d0`, `torch.isfinite` across all tensors, positive singular spectrum of `W_glob`, unit $\ell_2$-norm on lifted routing centroids $\nu_c^{(1)} \in \mathbb{S}^{d_1-1}$, and `W_glob_rot` OPQ isometry) and direct snapshot binding via `snapshot` or `bind_snapshot(snap)` (`np.allclose` codebook agreement).
+- **Deserialization Manifold Verification:** `CARATPQTransport.from_safetensors(path, snapshot=None)` and `CARATPQTransport.from_hub(suite_id, snapshot=None)` support both snapshot-free manifold inspection (verifying cryptographic SHA-256 against `MANIFEST.json`, format version, `(d0, d1, Kc, M_pq, B_pq, d_sub)` geometry, `d1 >= d0`, `torch.isfinite` across all tensors, positive singular spectrum of `W_glob`, unit $\ell_2$-norm on lifted routing centroids $\nu_c^{(1)} \in \mathbb{S}^{d_1-1}$, `FP16` `S_lut <= 65,504` range, and `W_glob_rot` OPQ isometry) and direct snapshot binding via `snapshot`, `bind_snapshot(snap)`, or zero-dataset kernel profiling via `bind_synthetic_codes()`.
+
+## One-Command Pulling & Verification (CLI & Python SDK)
+
+```bash
+# List all 23 operators on Hugging Face Hub (`Sanicee/CARAT-PQ`) and verify/benchmark any suite in ~5 seconds:
+carat-pq hub-list
+carat-pq hub-inspect beir_scifact_minilm_l6_384_to_e5_large_1024 --bench-kernel
+carat-pq hub-inspect prod10m_clip_b16_to_siglip2_b16 --bench-kernel
+```
+
+```python
+from carat_pq import CARATPQTransport
+
+op = CARATPQTransport.from_hub("nq1m_minilm_l6_384_to_e5_large_1024", snapshot=None)
+op.bind_synthetic_codes(n_docs=65536, seed=42)
+```
 
 ## Suite Coverage (23 Operators)
 

@@ -1032,8 +1032,10 @@ class TestCARATPQInvariants(unittest.TestCase):
                 CARATPQConfig.from_yaml(Path(tmpd) / "missing.yaml")
 
         # 2. collect_run_metadata includes carat_pq_version
+        from carat_pq import __version__
+
         meta = collect_run_metadata(seed=2026, cwd=ROOT)
-        self.assertEqual(meta["carat_pq_version"], "1.0.0")
+        self.assertEqual(meta["carat_pq_version"], __version__)
 
         # 3. Complementary tail integration avoids FP64 1-CDF cancellation even at extreme |t| > 5e4 (p ~ 6.93e-19)
         x_ext = np.array([10.0, 10.0 + 1e-4, 10.0 - 1e-4, 10.0 + 2e-4, 10.0 - 2e-4], dtype=np.float64)
@@ -1047,6 +1049,261 @@ class TestCARATPQInvariants(unittest.TestCase):
         p_exact_df4 = 0.5 * (one_minus_c ** 2) * (2.0 + c_psi) * 3.0 / 3.0  # (3/2) * ((1-cos)^2 (2+cos) / 3)
         self.assertLess(abs(tt_ext["p_value"] - p_exact_df4) / p_exact_df4, 1e-9)
         self.assertLess(tt_ext["p_value"], 1e-18)
+
+    def test_hub_manifest_resolution_sha256_guard_and_from_hub(self) -> None:
+        from contextlib import contextmanager
+        from http.server import HTTPServer, SimpleHTTPRequestHandler
+        import hashlib
+        import json
+        import threading
+
+        from carat_pq import download_hub_operator, list_hub_operators
+
+        @contextmanager
+        def _serve_dir(root_dir: Path):
+            class _QuietHandler(SimpleHTTPRequestHandler):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, directory=str(root_dir), **kwargs)
+
+                def log_message(self, format: str, *args) -> None:  # noqa: A002
+                    return
+
+            srv = HTTPServer(("localhost", 0), _QuietHandler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                yield f"http://localhost:{srv.server_port}"
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=2.0)
+
+        with tempfile.TemporaryDirectory() as tmpd:
+            tdir = Path(tmpd)
+            repo_root = tdir / "Sanicee" / "CARAT-PQ" / "resolve" / "main"
+            op_rel = "beir_rag/mock_scifact_64_to_96.safetensors"
+            op_file = repo_root / op_rel
+            tr = CARATPQTransport(CARATPQConfig(norm_lut_dtype="fp16"), device="cpu").fit(
+                self.snap, self.z0_cal, self.z1_cal
+            )
+            tr.save_safetensors(op_file)
+            good_sha = hashlib.sha256(op_file.read_bytes()).hexdigest()
+
+            manifest = {
+                "project": "CARAT-PQ",
+                "format_version": "carat_pq_v1",
+                "num_operators": 1,
+                "total_size_bytes": op_file.stat().st_size,
+                "total_size_mib": round(op_file.stat().st_size / (1024.0 ** 2), 3),
+                "operators": [
+                    {
+                        "suite_id": "mock_scifact_64_to_96",
+                        "path": op_rel,
+                        "domain": "beir_scifact",
+                        "source_encoder": "mock_64",
+                        "target_encoder": "mock_96",
+                        "d0": 64,
+                        "d1": 96,
+                        "Kc": 32,
+                        "M_pq": 8,
+                        "n_cal": int(self.z0_cal.shape[0]),
+                        "norm_lut_dtype": "fp16",
+                        "size_bytes": int(op_file.stat().st_size),
+                        "size_mib": round(op_file.stat().st_size / (1024.0 ** 2), 3),
+                        "sha256": good_sha,
+                        "fit_stats": tr.fit_stats,
+                    }
+                ],
+            }
+            (repo_root / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            cache_dir = tdir / "hub_cache"
+            with _serve_dir(tdir) as ep:
+                ops = list_hub_operators(cache_dir=cache_dir, endpoint=ep)
+                self.assertEqual(len(ops), 1)
+                self.assertEqual(ops[0]["suite_id"], "mock_scifact_64_to_96")
+
+                # Load via suite_id without snapshot, then bind synthetic codes & verify C++17 search + stage profiler
+                op_hub = CARATPQTransport.from_hub(
+                    "mock_scifact_64_to_96",
+                    snapshot=None,
+                    device="cpu",
+                    cache_dir=cache_dir,
+                    endpoint=ep,
+                )
+                self.assertIsNotNone(op_hub.hub_entry)
+                self.assertFalse(op_hub.has_snapshot)
+                syn_snap = op_hub.bind_synthetic_codes(n_docs=2048, seed=7)
+                self.assertTrue(op_hub.has_snapshot)
+                self.assertEqual(syn_snap.ntotal, 2048)
+                sc_syn, id_syn, st_syn = op_hub.search_cpu(self.q1, topk=10, nprobe=8)
+                self.assertEqual(sc_syn.shape, (self.q1.shape[0], 10))
+                self.assertEqual(id_syn.shape, (self.q1.shape[0], 10))
+                self.assertGreater(st_syn["qps"], 0.0)
+
+                # Bind real snapshot and confirm exact bit-for-bit score match against original operator
+                op_real = CARATPQTransport.from_hub(
+                    "hf://Sanicee/CARAT-PQ/mock_scifact_64_to_96",
+                    snapshot=self.snap,
+                    device="cpu",
+                    cache_dir=cache_dir,
+                    endpoint=ep,
+                )
+                sc_orig, id_orig, _ = tr.search_cpu(self.q1, topk=10, nprobe=8)
+                sc_hub, id_hub, _ = op_real.search_cpu(self.q1, topk=10, nprobe=8)
+                np.testing.assert_array_equal(id_orig, id_hub)
+                np.testing.assert_allclose(sc_orig, sc_hub, atol=1e-6)
+
+                # Unknown suite ID raises informative ValueError
+                with self.assertRaises(ValueError):
+                    download_hub_operator("nonexistent_suite_xyz", cache_dir=cache_dir, endpoint=ep)
+
+                # Tampered SHA-256 must be rejected and unlinked
+                manifest["operators"][0]["sha256"] = "0" * 64
+                (repo_root / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    download_hub_operator(
+                        "mock_scifact_64_to_96",
+                        cache_dir=tdir / "tampered_cache",
+                        force_download=True,
+                        endpoint=ep,
+                    )
+
+    def test_cli_hub_list_and_hub_inspect(self) -> None:
+        from contextlib import contextmanager, redirect_stdout
+        from http.server import HTTPServer, SimpleHTTPRequestHandler
+        import hashlib
+        import io
+        import json
+        import threading
+
+        import faiss
+        from carat_pq.cli import main as cli_main
+
+        @contextmanager
+        def _serve_dir(root_dir: Path):
+            class _QuietHandler(SimpleHTTPRequestHandler):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, directory=str(root_dir), **kwargs)
+
+                def log_message(self, format: str, *args) -> None:  # noqa: A002
+                    return
+
+            srv = HTTPServer(("localhost", 0), _QuietHandler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                yield f"http://localhost:{srv.server_port}"
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=2.0)
+
+        with tempfile.TemporaryDirectory() as tmpd:
+            tdir = Path(tmpd)
+            repo_root = tdir / "Sanicee" / "CARAT-PQ" / "resolve" / "main"
+            op_rel = "million_scale/mock_10m_op.safetensors"
+            op_file = repo_root / op_rel
+            tr = CARATPQTransport(CARATPQConfig(norm_lut_dtype="fp16"), device="cpu").fit(
+                self.snap, self.z0_cal, self.z1_cal
+            )
+            tr.save_safetensors(op_file)
+            sha = hashlib.sha256(op_file.read_bytes()).hexdigest()
+            manifest = {
+                "project": "CARAT-PQ",
+                "format_version": "carat_pq_v1",
+                "num_operators": 1,
+                "total_size_bytes": op_file.stat().st_size,
+                "total_size_mib": round(op_file.stat().st_size / (1024.0 ** 2), 3),
+                "operators": [
+                    {
+                        "suite_id": "mock_10m_op",
+                        "path": op_rel,
+                        "domain": "production_10m",
+                        "source_encoder": "clip_64",
+                        "target_encoder": "siglip_96",
+                        "d0": 64,
+                        "d1": 96,
+                        "Kc": 32,
+                        "M_pq": 8,
+                        "n_cal": int(self.z0_cal.shape[0]),
+                        "norm_lut_dtype": "fp16",
+                        "size_bytes": int(op_file.stat().st_size),
+                        "size_mib": round(op_file.stat().st_size / (1024.0 ** 2), 3),
+                        "sha256": sha,
+                        "fit_stats": tr.fit_stats,
+                    }
+                ],
+            }
+            (repo_root / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+            idx_path = tdir / "legacy.faiss"
+            q_path = tdir / "q1.npy"
+            out_npz = tdir / "out_hf.npz"
+            faiss.write_index(self.snap.faiss_index, str(idx_path))
+            np.save(q_path, self.q1)
+            cache_dir = tdir / "cli_hub_cache"
+
+            with _serve_dir(tdir) as ep:
+                buf_list = io.StringIO()
+                with redirect_stdout(buf_list):
+                    rc1 = cli_main(["hub-list", "--cache-dir", str(cache_dir), "--endpoint", ep])
+                self.assertEqual(rc1, 0)
+                parsed_list = json.loads(buf_list.getvalue())
+                self.assertEqual(parsed_list["matched_operators"], 1)
+
+                buf_insp = io.StringIO()
+                with redirect_stdout(buf_insp):
+                    rc2 = cli_main(
+                        [
+                            "hub-inspect",
+                            "mock_10m_op",
+                            "--bench-kernel",
+                            "--n-docs",
+                            "1024",
+                            "--n-queries",
+                            "16",
+                            "--device",
+                            "cpu",
+                            "--cache-dir",
+                            str(cache_dir),
+                            "--endpoint",
+                            ep,
+                        ]
+                    )
+                self.assertEqual(rc2, 0)
+                parsed_insp = json.loads(buf_insp.getvalue())
+                self.assertTrue(parsed_insp["sha256_verified"])
+                self.assertTrue(parsed_insp["manifold_invariants_verified"])
+                self.assertIn("kernel_benchmark", parsed_insp)
+                self.assertGreater(parsed_insp["kernel_benchmark"]["cpu_qps"], 0.0)
+
+                buf_srch = io.StringIO()
+                with redirect_stdout(buf_srch):
+                    rc3 = cli_main(
+                        [
+                            "search",
+                            "--faiss-index",
+                            str(idx_path),
+                            "--operator",
+                            "hf://mock_10m_op",
+                            "--queries",
+                            str(q_path),
+                            "--topk",
+                            "5",
+                            "--nprobe",
+                            "8",
+                            "--backend",
+                            "cpu",
+                            "--out",
+                            str(out_npz),
+                            "--cache-dir",
+                            str(cache_dir),
+                            "--endpoint",
+                            ep,
+                        ]
+                    )
+                self.assertEqual(rc3, 0)
+                self.assertTrue(out_npz.is_file())
 
 
 if __name__ == "__main__":

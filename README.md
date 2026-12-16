@@ -7,7 +7,7 @@
 [![CUDA PyTorch CSR](https://img.shields.io/badge/GPU_Kernel-PyTorch_CUDA_CSR-76B900.svg)](carat_pq/carat_transport.py)
 [![Hugging Face Operators](https://img.shields.io/badge/Hugging%20Face-Sanicee%2FCARAT--PQ-FFD21E.svg)](https://huggingface.co/Sanicee/CARAT-PQ)
 [![Preprint DOI](https://img.shields.io/badge/Preprint-10.5281%2Fzenodo.25265417-007ec6.svg)](https://doi.org/10.5281/zenodo.25265417)
-[![Software DOI](https://img.shields.io/badge/Code%20v1.0.0-10.5281%2Fzenodo.25265412-007ec6.svg)](https://doi.org/10.5281/zenodo.25265412)
+[![Software DOI](https://img.shields.io/badge/Code%20v1.0.1-10.5281%2Fzenodo.25269960-007ec6.svg)](https://doi.org/10.5281/zenodo.25269960)
 
 Official `carat_pq` Python SDK, `carat-pq` (`python -m carat_pq`) CLI, C++17 `OpenMP/F16C` + CUDA `CSR` dual-track search engines, automated theorem witness verification, and full symmetric-cosine benchmark suite for **CARAT-PQ** (*Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases*).
 
@@ -65,22 +65,29 @@ carat = CARATPQTransport(CARATPQConfig(norm_lut_dtype="fp16"), device="cuda").fi
 scores_cpu, ids_cpu, stats_cpu = carat.search_cpu(q1_native, topk=100, nprobe=16, num_threads=20)
 scores_gpu, ids_gpu, stats_gpu = carat.search(q1_native, topk=100, nprobe=16)
 
-# 4. Persist / reload calibrated operator via verifiable .safetensors (supports snapshot=None + bind_snapshot)
+# 4. Persist / reload local .safetensors, or pull any of the 23 paper operators directly from Hugging Face Hub (`Sanicee/CARAT-PQ`)
 carat.save_safetensors("carat_operator_fp16.safetensors")
 carat_reloaded = CARATPQTransport.from_safetensors("carat_operator_fp16.safetensors", snap_legacy)
+carat_hub = CARATPQTransport.from_hub("nq1m_minilm_l6_384_to_e5_large_1024", snapshot=None)  # auto-verifies SHA-256 & manifold invariants
 ```
 
-### 2.3 Zero-Code Command-Line Interface (`carat-pq` / `python -m carat_pq`) & Runnable Tutorials
+### 2.3 Zero-Code Command-Line Interface (`carat-pq` / `python -m carat_pq`) & Hugging Face Hub Pull
 
 ```bash
 # Runtime & C++17 OpenMP/F16C kernel diagnostics + 5-second zero-dataset upgrade demo
 carat-pq info
 python -m carat_pq demo
 
-# Calibrate and search directly on saved .faiss and .npy files (or use --cal-ids cal_ids.npy without --cal-old for pure compressed-code calibration)
+# List, pull, SHA-256 verify, audit manifold invariants, and benchmark any of the 23 Hugging Face operators (`Sanicee/CARAT-PQ`) in ~5 seconds (zero datasets required):
+carat-pq hub-list
+carat-pq hub-inspect beir_scifact_minilm_l6_384_to_e5_large_1024 --bench-kernel
+carat-pq hub-inspect prod10m_clip_b16_to_siglip2_b16 --bench-kernel
+
+# Calibrate and search directly on saved .faiss and .npy files (supports local .safetensors OR remote `hf://` Hub URIs)
 carat-pq calibrate --faiss-index legacy.faiss --cal-old z0.npy --cal-new z1.npy --out carat_op.safetensors
 carat-pq calibrate --faiss-index legacy.faiss --cal-ids cal_ids.npy --cal-new z1.npy --out carat_op_codeonly.safetensors
 carat-pq search --faiss-index legacy.faiss --operator carat_op.safetensors --queries q1.npy --topk 100 --nprobe 16 --out topk.npz
+carat-pq search --faiss-index legacy.faiss --operator hf://nq1m_minilm_l6_384_to_e5_large_1024 --queries q1.npy --topk 100 --nprobe 16
 
 # Self-contained tutorials for usage, hybrid streaming shards, and custom research extensions
 python examples/01_quickstart_zero_reindex.py
@@ -122,7 +129,8 @@ CARAT-PQ/
 │   ├── baselines.py                           # Symmetric-cosine Rectangular Procrustes, trace-scaled Ridge, EMNLP'25 Drift-MLP & DMR
 │   ├── metrics.py                             # Retrieval evaluation metrics (R@K, mAP@100, binary NDCG@10, Hit@100)
 │   ├── progress.py                            # 20T thread binding, TTY-adaptive progress (`--no-tqdm`), seeding & JSONL telemetry
-│   ├── cli.py                                 # `carat-pq` CLI (`info`, `demo`, `calibrate`, `search`)
+│   ├── hub.py                                 # Zero-extra-dependency Hugging Face Hub operator downloader & SHA-256 verifier
+│   ├── cli.py                                 # `carat-pq` CLI (`info`, `demo`, `calibrate`, `search`, `hub-list`, `hub-inspect`)
 │   └── __main__.py                            # `python -m carat_pq` entry point
 ├── examples/                                  # Zero-dataset runnable tutorials & research extension templates
 │   ├── 01_quickstart_zero_reindex.py          # Minimal .faiss upgrade, .safetensors round-trip, CPU/GPU search & µs profile
@@ -145,7 +153,7 @@ CARAT-PQ/
 │   └── audit_paper_numbers.py                 # Pure-stdlib zero-dependency `--strict` JSON, prose, LaTeX log, PDF & hygiene auditor
 ├── outputs/                                   # All 7 audited 0-NaN empirical benchmark JSON ledgers (with provenance metadata)
 ├── docs/                                      # Complete mathematical proofs (THEOREMS_AND_PROOFS.md) & REPRODUCE.md
-├── tests/                                     # 21 unit tests (algebraic exactness, empty cells, CPU/GPU/FP16, CLI, tie-breaking, hygiene)
+├── tests/                                     # 23 unit tests (algebraic exactness, empty cells, CPU/GPU/FP16, Hub, CLI, tie-breaking, hygiene)
 └── reproduce_all.sh                           # One-command driver (`--quick` | `--theorems` | `--full` pipeline)
 ```
 
@@ -161,7 +169,7 @@ Run the one-command fast verification (zero external datasets required):
 
 ## 5. Open-Science Archives, License & Citation
 
-- **Source Code & Benchmark Ledgers:** [`https://github.com/Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ) (Zenodo Software Archive `v1.0.0`: [`10.5281/zenodo.25265412`](https://doi.org/10.5281/zenodo.25265412))
+- **Source Code & Benchmark Ledgers:** [`https://github.com/Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ) (Zenodo Software Archive `v1.0.1`: [`10.5281/zenodo.25269960`](https://doi.org/10.5281/zenodo.25269960))
 - **Pre-Calibrated SafeTensors Operators (23 Suites, `427.80 MiB`):** [`https://huggingface.co/Sanicee/CARAT-PQ`](https://huggingface.co/Sanicee/CARAT-PQ)
 - **Preprint & Supplementary Proofs:** [`10.5281/zenodo.25265417`](https://doi.org/10.5281/zenodo.25265417)
 
@@ -175,6 +183,6 @@ Released under the [MIT License](LICENSE). See [CITATION.cff](CITATION.cff) for 
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.25265417},
   url       = {https://doi.org/10.5281/zenodo.25265417},
-  note      = {Software archive (v1.0.0): https://doi.org/10.5281/zenodo.25265412}
+  note      = {Software archive (v1.0.1): https://doi.org/10.5281/zenodo.25269960}
 }
 ```

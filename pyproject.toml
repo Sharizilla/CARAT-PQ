@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "carat-pq"
-version = "1.0.0"
+version = "1.0.1"
 description = "CARAT-PQ: Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases"
 readme = "README.md"
 license = "MIT"

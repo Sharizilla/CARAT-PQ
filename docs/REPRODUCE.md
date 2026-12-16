@@ -14,10 +14,38 @@ pip install -r requirements.txt && pip install -e .
 
 ## 2. Fast Zero-Dataset Verification (~20–30 Seconds, CPU or GPU)
 
-Run the unified verification driver to validate the C++17 `OpenMP/F16C` compiler toolchain, all 21 unit tests, both `carat-pq` and `python -m carat_pq` CLIs, all 3 runnable `examples/*.py` tutorials, and the pure-stdlib `--strict` JSON/hygiene auditor:
+Run the unified verification driver to validate the C++17 `OpenMP/F16C` compiler toolchain, all 23 unit tests, both `carat-pq` and `python -m carat_pq` CLIs, all 3 runnable `examples/*.py` tutorials, and the pure-stdlib `--strict` JSON/hygiene auditor:
 
 ```bash
 ./reproduce_all.sh --quick
+```
+
+### 2.1 Five-Second Hugging Face Pre-Calibrated Operator Audit (Zero Datasets Required)
+
+All 23 pre-calibrated `.safetensors` operators (`427.80 MiB`, `Sanicee/CARAT-PQ`) can be pulled, cryptographically verified against `MANIFEST.json` SHA-256 digests, checked for manifold/FP16 invariants, and benchmarked through the C++17 `OpenMP/F16C` (and optional CUDA `CSR`) search kernels in one command without downloading raw image or Wikipedia corpora:
+
+```bash
+# List all 23 hosted paper operators (domains, dimensions, Kc, M_pq, sizes & SHA-256 prefixes)
+carat-pq hub-list
+
+# Pull & verify individual paper operators (e.g. BEIR SciFact, NQ-1M, or 10M IVF4096-OPQ64) and benchmark kernel latency
+carat-pq hub-inspect beir_scifact_minilm_l6_384_to_e5_large_1024 --bench-kernel
+carat-pq hub-inspect nq1m_minilm_l6_384_to_e5_large_1024 --bench-kernel
+carat-pq hub-inspect prod10m_clip_b16_to_siglip2_b16 --bench-kernel
+
+# Or pull & verify all 5 BEIR SciFact/NFCorpus/SCIDOCS operators (or pass --all alone for all 23 suites):
+carat-pq hub-inspect --all --domain scifact
+```
+
+In Python (`pip install -e .`, zero extra dependencies required):
+
+```python
+from carat_pq import CARATPQTransport, list_hub_operators
+
+print(len(list_hub_operators()))  # 23 operators hosted at Sanicee/CARAT-PQ
+op = CARATPQTransport.from_hub("prod10m_clip_b16_to_siglip2_b16", snapshot=None)
+# Attach either a frozen .faiss index (`op.bind_snapshot(snap)`) or deterministic synthetic compressed codes:
+op.bind_synthetic_codes(n_docs=65536, seed=42)
 ```
 
 ## 3. Paper Artifact <-> Benchmark Script <-> Output JSON Map

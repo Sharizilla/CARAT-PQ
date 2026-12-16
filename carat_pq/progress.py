@@ -136,7 +136,7 @@ def collect_run_metadata(seed: int, argv: Optional[list[str]] = None, cwd: Optio
     except Exception:
         pass
 
-    carat_ver = "1.0.0"
+    carat_ver = "1.0.1"
     try:
         from . import __version__ as _ver
 
