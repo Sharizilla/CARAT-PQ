@@ -11,12 +11,12 @@
 
 Official `carat_pq` Python SDK, `carat-pq` (`python -m carat_pq`) CLI, C++17 `OpenMP/F16C` + CUDA `CSR` dual-track search engines, automated theorem witness verification, and full symmetric-cosine benchmark suite for **CARAT-PQ** (*Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases*).
 
-### Three-Tier Reproducibility Quick-Menu (CPU or GPU)
+### Three-Tier Reproducibility Quick-Menu (CPU or GPU) — Full Step-by-Step Guide: [`docs/REPRODUCE.md`](docs/REPRODUCE.md)
 
 | Reproducibility Tier | Command | Runtime & Scope |
 | :--- | :--- | :--- |
 | `Level 1` — Zero-Dataset Code, Kernel & Audit Check | `./reproduce_all.sh --quick` | `~20 s` on any CPU/GPU: C++17 `OpenMP/F16C` compile, 25 unit tests, CLI demo, 3 SDK tutorials & `--strict` audit |
-| `Level 2` — Exact `0.00-pp` Paper Table Reproduction from Hugging Face | `carat-pq hub-eval --all --skip-10m` *(or any of 24 suites incl. `NQ-1M` & `10M`)* | `~10–35 s`: pulls SHA-256-verified `.safetensors` + frozen `.faiss` + zero-pickle `.npz` queries from `Sanicee/CARAT-PQ`, reproducing Tables 2/3/4/6 to `0.00 pp` |
+| `Level 2` — Exact `0.00-pp` Paper Table Reproduction from Hugging Face | `carat-pq hub-eval --all --skip-10m` *(or `--all` across all 24 suites incl. `NQ-1M` & `10M`)* | `~10–35 s`: pulls SHA-256-verified `.safetensors` (23 operators covering 24 evaluation suites, as the 10M operator serves both visual & zero-shot T2I tracks) + frozen `.faiss` + zero-pickle `.npz` queries from `Sanicee/CARAT-PQ`, reproducing Tables 2/3/4/6 to `0.00 pp` |
 | `Level 3` — Unattended Raw-Data Cold-Start Full Pipeline | `./reproduce_all.sh --full` | Auto-downloads raw visual/BEIR corpora & frozen foundation backbones, builds `IVF-OPQ` indices, runs all 7 benchmark ledgers & exports checkpoints |
 
 <p align="center">
@@ -56,8 +56,15 @@ pip install -e ".[bench]"
 
 ### 2.2 Python SDK Quickstart (Load Any Existing `.faiss` Index in 3 Lines)
 
+For a self-contained runnable example that synthesizes a legacy `.faiss` index and runs without external files, execute [`python examples/01_quickstart_zero_reindex.py`](examples/01_quickstart_zero_reindex.py).
+
 ```python
 from carat_pq import CARATPQConfig, CARATPQTransport, load_faiss_ivfpq_snapshot
+
+# Input array conventions (2D contiguous `np.ndarray`, `dtype=np.float32`):
+#   - z0_cal:    shape (N_cal, d0), paired legacy embeddings matching the index's L2-normalized preprocessing
+#   - z1_cal:    shape (N_cal, d1), paired target embeddings (unit L2-normalized)
+#   - q1_native: shape (N_q, d1),   target query embeddings (`search_cpu` / `search` auto-L2-normalize internally)
 
 # 1. Auto-detect and validate an existing frozen legacy d0=384 FAISS IVF-PQ or IVF-OPQ index
 snap_legacy = load_faiss_ivfpq_snapshot("legacy_ivf1024_opq48.faiss")
@@ -66,14 +73,14 @@ snap_legacy = load_faiss_ivfpq_snapshot("legacy_ivf1024_opq48.faiss")
 carat = CARATPQTransport(CARATPQConfig(norm_lut_dtype="fp16"), device="cuda").fit(
     snap_legacy, z0_cal, z1_cal
 )
-# (Or pure compressed-code mode without phi_0 / z0_cal on indexed record IDs:
+# (Or pure compressed-code mode without phi_0 / z0_cal on indexed int64 record IDs `cal_ids` of shape (N_cal,):
 #  CARATPQTransport(CARATPQConfig(lambda_pq=0.0, norm_lut_dtype="fp16")).fit_from_codes(snap_legacy, cal_ids, z1_cal))
 
 # 3. Microsecond single-table online search on CPU (C++17 OpenMP/F16C) or GPU (CUDA CSR)
 scores_cpu, ids_cpu, stats_cpu = carat.search_cpu(q1_native, topk=100, nprobe=16, num_threads=20)
 scores_gpu, ids_gpu, stats_gpu = carat.search(q1_native, topk=100, nprobe=16)
 
-# 4. Persist / reload local .safetensors, or pull any of the 23 paper operators directly from Hugging Face Hub (`Sanicee/CARAT-PQ`)
+# 4. Persist / reload local .safetensors, or pull any of the 23 paper operators (covering 24 evaluation suites) from Hugging Face Hub
 carat.save_safetensors("carat_operator_fp16.safetensors")
 carat_reloaded = CARATPQTransport.from_safetensors("carat_operator_fp16.safetensors", snap_legacy)
 carat_hub = CARATPQTransport.from_hub("nq1m_minilm_l6_384_to_e5_large_1024", snapshot=None)  # auto-verifies SHA-256 & manifold invariants
@@ -186,7 +193,7 @@ Run the one-command fast verification (zero external datasets required):
 ## 5. Open-Science Archives, License & Citation
 
 - **Source Code & Benchmark Ledgers:** [`https://github.com/Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ) (Zenodo Software Archive `v1.0.2`: [`10.5281/zenodo.25273229`](https://doi.org/10.5281/zenodo.25273229), Concept DOI: [`10.5281/zenodo.25265411`](https://doi.org/10.5281/zenodo.25265411))
-- **Pre-Calibrated SafeTensors Operators (23 Suites, `427.80 MiB`) & Frozen Evaluation Bundles (`eval_indices/` + `eval_queries/`):** [`https://huggingface.co/Sanicee/CARAT-PQ`](https://huggingface.co/Sanicee/CARAT-PQ)
+- **Pre-Calibrated SafeTensors Operators (23 Operators, `427.80 MiB`, covering all 24 Paper Evaluation Suites) & Frozen Evaluation Bundles (`eval_indices/` + `eval_queries/`):** [`https://huggingface.co/Sanicee/CARAT-PQ`](https://huggingface.co/Sanicee/CARAT-PQ)
 - **Preprint & Supplementary Proofs:** [`10.5281/zenodo.25265417`](https://doi.org/10.5281/zenodo.25265417)
 
 Released under the [MIT License](LICENSE). See [CITATION.cff](CITATION.cff) for machine-readable citation metadata:
