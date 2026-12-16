@@ -1,5 +1,13 @@
 # Reproducibility & Developer Guide for CARAT-PQ
 
+## Three-Tier Reproducibility Quick-Menu
+
+| Reproducibility Tier | Entry Command | Hardware & Expected Time | Verification Target |
+| :--- | :--- | :--- | :--- |
+| `Level 1` — Zero-Dataset Sanity & Kernel Check | `./reproduce_all.sh --quick` | Any Linux CPU or GPU (`~20–30 s`) | C++17 `OpenMP/F16C` compile, all 25 unit tests, CLI demo, 3 SDK tutorials & `--strict` JSON/hygiene audit |
+| `Level 2` — Exact `0.00-pp` Paper Table Parity via Hugging Face | `carat-pq hub-eval --all --skip-10m` *(or `carat-pq hub-eval --all`)* | Any CPU or GPU (`~10–35 s` non-10M; `+10–25 s` for `10M`) | Pulls SHA-256-verified `.safetensors` + 12 frozen `.faiss` snapshots + 24 zero-pickle `.npz` query/qrel bundles from `Sanicee/CARAT-PQ`, matching Tables 2, 3, 4 & 6 to `0.00 pp` |
+| `Level 3` — Unattended Raw-Data Cold-Start Full Pipeline | `./reproduce_all.sh --full` | Linux + CUDA GPU (`24 GiB` VRAM recommended) | Automatically downloads raw visual/BEIR datasets & frozen foundation backbones, extracts embeddings, builds `IVF-OPQ` indices, runs all 7 benchmark ledgers & exports Hub bundles |
+
 ## 1. System & Environment Requirements
 
 - **OS & Compiler:** Linux (`x86_64` with `AVX2/FMA/F16C` or `ARM64` with IEEE-754 half-float fallback), `g++ >= 9.0` supporting `-std=c++17 -fopenmp`.
@@ -14,7 +22,7 @@ pip install -r requirements.txt && pip install -e .
 
 ## 2. Fast Zero-Dataset Verification (~20–30 Seconds, CPU or GPU)
 
-Run the unified verification driver to validate the C++17 `OpenMP/F16C` compiler toolchain, all 23 unit tests, both `carat-pq` and `python -m carat_pq` CLIs, all 3 runnable `examples/*.py` tutorials, and the pure-stdlib `--strict` JSON/hygiene auditor:
+Run the unified verification driver to validate the C++17 `OpenMP/F16C` compiler toolchain, all 25 unit tests, both `carat-pq` and `python -m carat_pq` CLIs, all 3 runnable `examples/*.py` tutorials, and the pure-stdlib `--strict` JSON/hygiene auditor:
 
 ```bash
 ./reproduce_all.sh --quick
@@ -40,12 +48,31 @@ carat-pq hub-inspect --all --domain scifact
 In Python (`pip install -e .`, zero extra dependencies required):
 
 ```python
-from carat_pq import CARATPQTransport, list_hub_operators
+from carat_pq import CARATPQTransport, evaluate_hub_suite, list_hub_eval_suites, list_hub_operators
 
-print(len(list_hub_operators()))  # 23 operators hosted at Sanicee/CARAT-PQ
+print(len(list_hub_operators()), len(list_hub_eval_suites()))  # 23 operators, 24 evaluation suites at Sanicee/CARAT-PQ
 op = CARATPQTransport.from_hub("prod10m_clip_b16_to_siglip2_b16", snapshot=None)
 # Attach either a frozen .faiss index (`op.bind_snapshot(snap)`) or deterministic synthetic compressed codes:
 op.bind_synthetic_codes(n_docs=65536, seed=42)
+# Or reproduce exact 0.00-pp paper table metrics on any evaluation suite:
+res = evaluate_hub_suite("beir_scifact_minilm_l6_384_to_e5_large_1024")
+```
+
+### 2.2 Ten-Second `0.00-pp` Exact Paper Table Reproduction (`carat-pq hub-eval`, CPU or GPU)
+
+To reproduce the exact published metrics in **Table 2, Table 3, Table 4, and Table 6** (`0.00 pp` primary & secondary delta) without downloading 40+ GiB of raw image or Wikipedia files or encountering cold GPU `IVF-OPQ` k-means variance, `Sanicee/CARAT-PQ` hosts all **12 deduplicated frozen legacy `.faiss` indices** (`eval_indices/*.faiss`, `814.30 MiB` including `55.85 MiB` `NQ-1M` and `696.18 MiB` `10M`) and **24 zero-pickle (`allow_pickle=False`) compressed CSR/label query bundles** (`eval_queries/*.npz`, `160.59 MiB`). In default `--dtype fp32` mode, `carat-pq hub-eval` recomputes the exact closed-form `FP32` static norm table `S_lut` in `< 10 ms` from the serialized `FP32` `(W_glob_rot, h_cells, pq_codebooks)` tensors:
+
+```bash
+# Reproduce individual paper suites on CPU or GPU (auto-verifies SHA-256 on operator, .faiss index & zero-pickle queries):
+carat-pq hub-eval beir_scifact_minilm_l6_384_to_e5_large_1024       # Table 2: NDCG@10 = 54.12%, R@100 = 88.67% (diff = 0.00)
+carat-pq hub-eval mscoco23k_t2i_clip_b16_to_siglip2_b16             # Table 3: mAP@100 = 33.55%, R@1   = 22.09% (diff = 0.00)
+carat-pq hub-eval nq1m_minilm_l6_384_to_e5_large_1024               # Table 6: NDCG@10 = 27.56%, R@100 = 69.84% (diff = 0.00)
+carat-pq hub-eval prod10m_clip_b16_to_siglip2_b16                   # Table 4: mAP@100 = 36.47%, R@1   = 79.88% (diff = 0.00)
+carat-pq hub-eval prod10m_t2i_clip_b16_to_siglip2_b16               # Table 4: mAP@100 = 32.21%, R@10  = 54.09% (diff = 0.00)
+
+# Reproduce all 22 non-10M paper suites in one command (~15-35 s), or all 24 suites including 10M (`--all`):
+carat-pq hub-eval --all --skip-10m
+carat-pq hub-eval --all --domain nq
 ```
 
 ## 3. Paper Artifact <-> Benchmark Script <-> Output JSON Map
@@ -61,7 +88,7 @@ Every benchmark uses the single zero-tuning hyperparameter preset in [`configs/d
 | **Table 4**, **Fig. 2**, **Table 5 (Bottom $t$-Tests)**, **Table S-III** *(10M `IVF4096-OPQ64`, 256 MiB Equal-RAM)* | `benchmarks/run_10m_production_and_stats.py` | `outputs/production_10m_and_stats.json` |
 | **Table 2 (NFCorpus/SciFact)**, **Table 6**, **Table S-V**, **Fig. 4**, **Fig. S-3** *(`NQ-1M`, `FP16`, `5/5 OOD`, Plateaus)* | `benchmarks/run_nq1m_fp16_ood_plateaus.py` | `outputs/nq1m_fp16_ood_plateaus.json` |
 | **All 11 LaTeX Tables & 7 Vector PDF Figures** | `scripts/generate_paper_assets.py` | `paper/tables/*.tex`, `paper/figures/*.pdf` |
-| **All 23 Pre-Calibrated `.safetensors` Operators (`427.80 MiB`)** | `scripts/export_hf_operators.py` | `checkpoints/{MANIFEST.json, SHA256SUMS.txt}` |
+| **All 23 Pre-Calibrated `.safetensors` Operators (`427.80 MiB`) & 24 `hub-eval` Bundles** | `scripts/export_hf_operators.py`, `scripts/export_hf_eval_bundles.py` | `checkpoints/{MANIFEST.json, SHA256SUMS.txt, eval_indices/, eval_queries/}` |
 
 ## 4. Cold-Start Subset Reproduction (Zero Cache From Raw Text/Images) & Full Pipeline
 
@@ -91,12 +118,13 @@ python -u benchmarks/run_vision_and_crossmodal.py --suites domainnet mscoco_t2i 
 
 > **Note (Determinism & Cold-Start Prerequisites):**
 > - **Fixed-Snapshot Determinism:** On any given frozen `.faiss` index snapshot, closed-form `CARATPQTransport.fit()`, C++ `search_cpu()`, PyTorch `search()`, and `fuse_hybrid_shard_scores()` are deterministic to `< 1e-6` with exact ascending-document-ID tie-breaking across CPU and CUDA backends.
-> - **Automatic Cold-Start Bootstrapping:** Every script in `benchmarks/` (including all five `--parts beir_spec nq1m plateaus ood fp16` of `run_nq1m_fp16_ood_plateaus.py`, where `fp16` automatically builds or loads `10m_clipb16_ivf4096_opq64.faiss`) detects empty `CARAT_CACHE_ROOT` directories and extracts required visual/BEIR embeddings when `CARAT_DATA_ROOT` / `CARAT_BEIR_ROOT` are present (or emits explicit prerequisite commands otherwise), matching `configs/default.yaml`; pre-archived `outputs/*.json` record in `provenance.git_commit` the internal snapshot commit prior to single-root public packaging.
+> - **Automatic Cold-Start Bootstrapping (Raw Datasets & Frozen Backbones Included):** Every script in `benchmarks/` (including all five `--parts beir_spec nq1m plateaus ood fp16` of `run_nq1m_fp16_ood_plateaus.py`, where `fp16` automatically builds or loads `10m_clipb16_ivf4096_opq64.faiss`) detects empty `CARAT_CACHE_ROOT` directories and extracts required visual/BEIR embeddings automatically. When `CARAT_DATA_ROOT` or `CARAT_MODEL_ROOT` is missing, `scripts/download_vision_assets.py` (invoked automatically unless `CARAT_NO_AUTO_DOWNLOAD=1` is set) pulls and unpacks `DomainNet`, `MSCOCO-5K`, `SOP`, and all four frozen vision/multimodal backbones from official Hugging Face Hub repositories (`BEIR` text corpora and `sentence-transformers` encoders download automatically on first run as well); pre-archived `outputs/*.json` record in `provenance.git_commit` the internal snapshot commit prior to single-root public packaging.
 > - **Cold GPU `IVF-OPQ` Clustering Variance:** Training a fresh `OPQ + IVF-PQ` index from scratch on GPU without cached `.faiss` files introduces standard `±0.2–0.8 pp` Lloyd k-means atomic-reduction variance (`±1.0–1.5 pp` on tiny corpora such as `NFCorpus` with $N=3,633, N_{\mathrm{cal}}=505$) while preserving method rankings; for narrow-margin pairs (`< 0.5 pp`, e.g., concentric `BGE-small → BGE-large` on FiQA), compare methods on the same saved `.faiss` snapshot or via multi-seed paired $t$-tests as in Table 5.
 
 Run the complete paper pipeline via `./reproduce_all.sh --full`, or execute individual stages step-by-step:
 
 ```bash
+python -u scripts/download_vision_assets.py
 python -u benchmarks/extract_vision_features.py
 python -u benchmarks/run_vision_and_crossmodal.py
 python -u benchmarks/run_1m_dual_track.py
@@ -105,6 +133,7 @@ python -u scripts/verify_theorems.py
 python -u benchmarks/run_10m_production_and_stats.py
 python -u benchmarks/run_nq1m_fp16_ood_plateaus.py
 python -u scripts/export_hf_operators.py
+python -u scripts/export_hf_eval_bundles.py
 python -u scripts/generate_paper_assets.py
 python -I scripts/audit_paper_numbers.py --strict  # Add --require-paper --require-latex-logs --paper-dir ./paper when auditing compiled LaTeX sources
 ```

@@ -40,30 +40,34 @@ case "${MODE}" in
     ;;
 
   --full)
-    echo "=== [Stage 1/8] Environment Preflight ==="
+    echo "=== [Stage 1/9] Environment Preflight ==="
     "${PYTHON_BIN}" scripts/check_env.py
 
-    echo "=== [Stage 2/8] Extracting Frozen Visual/Multimodal Backbone Features ==="
+    echo "=== [Stage 2/9] Ensuring Visual Datasets & Frozen Foundation Backbones (Auto-Downloads if Missing) ==="
+    "${PYTHON_BIN}" -u scripts/download_vision_assets.py
+
+    echo "=== [Stage 3/9] Extracting Frozen Visual/Multimodal Backbone Features ==="
     "${PYTHON_BIN}" -u benchmarks/extract_vision_features.py
 
-    echo "=== [Stage 3/8] Visual, Open-Set SOP 80k, Zero-Shot MSCOCO T2I & 1M Routing Sweeps ==="
+    echo "=== [Stage 4/9] Visual, Open-Set SOP 80k, Zero-Shot MSCOCO T2I & 1M Routing Sweeps ==="
     "${PYTHON_BIN}" -u benchmarks/run_vision_and_crossmodal.py
 
-    echo "=== [Stage 4/8] 1M Dual-Track Apples-to-Apples CPU & GPU Benchmark ==="
+    echo "=== [Stage 5/9] 1M Dual-Track Apples-to-Apples CPU & GPU Benchmark ==="
     "${PYTHON_BIN}" -u benchmarks/run_1m_dual_track.py
 
-    echo "=== [Stage 5/8] BEIR Text RAG Upgrades & Zero-Constant Hybrid Streaming Ingestion ==="
+    echo "=== [Stage 6/9] BEIR Text RAG Upgrades & Zero-Constant Hybrid Streaming Ingestion ==="
     "${PYTHON_BIN}" -u benchmarks/run_beir_rag_and_hybrid.py
 
-    echo "=== [Stage 6/8] Automated Numerical Witnesses for Theorems 1-3 & Proposition 1 ==="
+    echo "=== [Stage 7/9] Automated Numerical Witnesses for Theorems 1-3 & Proposition 1 ==="
     "${PYTHON_BIN}" -u scripts/verify_theorems.py
 
-    echo "=== [Stage 7/8] 10M Production IVF4096-OPQ64 Benchmark, Granularity & 5-Seed Paired t-Tests ==="
+    echo "=== [Stage 8/9] 10M Production IVF4096-OPQ64 Benchmark, Granularity & 5-Seed Paired t-Tests ==="
     "${PYTHON_BIN}" -u benchmarks/run_10m_production_and_stats.py
 
-    echo "=== [Stage 8/8] Specialized BEIR, 1M Real Wikipedia (NQ-1M), Hardware FP16, Plateaus, OOD & HF Export ==="
+    echo "=== [Stage 9/9] Specialized BEIR, 1M Real Wikipedia (NQ-1M), Hardware FP16, Plateaus, OOD & HF Export ==="
     "${PYTHON_BIN}" -u benchmarks/run_nq1m_fp16_ood_plateaus.py
     "${PYTHON_BIN}" -u scripts/export_hf_operators.py
+    "${PYTHON_BIN}" -u scripts/export_hf_eval_bundles.py
     "${PYTHON_BIN}" -I scripts/audit_paper_numbers.py --strict
     echo "=== [PASS] Full CARAT-PQ Paper Benchmark Reproduction Completed ==="
     ;;

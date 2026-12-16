@@ -7,9 +7,17 @@
 [![CUDA PyTorch CSR](https://img.shields.io/badge/GPU_Kernel-PyTorch_CUDA_CSR-76B900.svg)](carat_pq/carat_transport.py)
 [![Hugging Face Operators](https://img.shields.io/badge/Hugging%20Face-Sanicee%2FCARAT--PQ-FFD21E.svg)](https://huggingface.co/Sanicee/CARAT-PQ)
 [![Preprint DOI](https://img.shields.io/badge/Preprint-10.5281%2Fzenodo.25265417-007ec6.svg)](https://doi.org/10.5281/zenodo.25265417)
-[![Software DOI](https://img.shields.io/badge/Code%20v1.0.1-10.5281%2Fzenodo.25269960-007ec6.svg)](https://doi.org/10.5281/zenodo.25269960)
+[![Software DOI](https://img.shields.io/badge/Code%20v1.0.2-10.5281%2Fzenodo.25273229-007ec6.svg)](https://doi.org/10.5281/zenodo.25273229)
 
 Official `carat_pq` Python SDK, `carat-pq` (`python -m carat_pq`) CLI, C++17 `OpenMP/F16C` + CUDA `CSR` dual-track search engines, automated theorem witness verification, and full symmetric-cosine benchmark suite for **CARAT-PQ** (*Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases*).
+
+### Three-Tier Reproducibility Quick-Menu (CPU or GPU)
+
+| Reproducibility Tier | Command | Runtime & Scope |
+| :--- | :--- | :--- |
+| `Level 1` — Zero-Dataset Code, Kernel & Audit Check | `./reproduce_all.sh --quick` | `~20 s` on any CPU/GPU: C++17 `OpenMP/F16C` compile, 25 unit tests, CLI demo, 3 SDK tutorials & `--strict` audit |
+| `Level 2` — Exact `0.00-pp` Paper Table Reproduction from Hugging Face | `carat-pq hub-eval --all --skip-10m` *(or any of 24 suites incl. `NQ-1M` & `10M`)* | `~10–35 s`: pulls SHA-256-verified `.safetensors` + frozen `.faiss` + zero-pickle `.npz` queries from `Sanicee/CARAT-PQ`, reproducing Tables 2/3/4/6 to `0.00 pp` |
+| `Level 3` — Unattended Raw-Data Cold-Start Full Pipeline | `./reproduce_all.sh --full` | Auto-downloads raw visual/BEIR corpora & frozen foundation backbones, builds `IVF-OPQ` indices, runs all 7 benchmark ledgers & exports checkpoints |
 
 <p align="center">
   <img src="assets/fig1_overview.png" width="96%" alt="CARAT-PQ Structural Motivation and Unified Zero-Tuning Performance"/>
@@ -83,6 +91,12 @@ carat-pq hub-list
 carat-pq hub-inspect beir_scifact_minilm_l6_384_to_e5_large_1024 --bench-kernel
 carat-pq hub-inspect prod10m_clip_b16_to_siglip2_b16 --bench-kernel
 
+# Exact 0.00-pp paper-table accuracy reproduction directly from Hugging Face frozen .faiss indices + zero-pickle queries (CPU or GPU, no raw datasets required):
+carat-pq hub-eval beir_scifact_minilm_l6_384_to_e5_large_1024
+carat-pq hub-eval nq1m_minilm_l6_384_to_e5_large_1024
+carat-pq hub-eval prod10m_clip_b16_to_siglip2_b16
+carat-pq hub-eval --all --skip-10m
+
 # Calibrate and search directly on saved .faiss and .npy files (supports local .safetensors OR remote `hf://` Hub URIs)
 carat-pq calibrate --faiss-index legacy.faiss --cal-old z0.npy --cal-new z1.npy --out carat_op.safetensors
 carat-pq calibrate --faiss-index legacy.faiss --cal-ids cal_ids.npy --cal-new z1.npy --out carat_op_codeonly.safetensors
@@ -129,8 +143,8 @@ CARAT-PQ/
 │   ├── baselines.py                           # Symmetric-cosine Rectangular Procrustes, trace-scaled Ridge, EMNLP'25 Drift-MLP & DMR
 │   ├── metrics.py                             # Retrieval evaluation metrics (R@K, mAP@100, binary NDCG@10, Hit@100)
 │   ├── progress.py                            # 20T thread binding, TTY-adaptive progress (`--no-tqdm`), seeding & JSONL telemetry
-│   ├── hub.py                                 # Zero-extra-dependency Hugging Face Hub operator downloader & SHA-256 verifier
-│   ├── cli.py                                 # `carat-pq` CLI (`info`, `demo`, `calibrate`, `search`, `hub-list`, `hub-inspect`)
+│   ├── hub.py                                 # Zero-extra-dependency Hugging Face Hub downloader, SHA-256 verifier & exact `hub-eval` engine
+│   ├── cli.py                                 # `carat-pq` CLI (`info`, `demo`, `calibrate`, `search`, `hub-list`, `hub-inspect`, `hub-eval`)
 │   └── __main__.py                            # `python -m carat_pq` entry point
 ├── examples/                                  # Zero-dataset runnable tutorials & research extension templates
 │   ├── 01_quickstart_zero_reindex.py          # Minimal .faiss upgrade, .safetensors round-trip, CPU/GPU search & µs profile
@@ -147,13 +161,15 @@ CARAT-PQ/
 │   └── default.yaml                           # Universal zero-tuning hyperparameter preset & Table-to-Script registry
 ├── scripts/                                   # Verification, theorem witnesses, paper asset generation & HF export utilities
 │   ├── check_env.py                           # Toolchain, C++17 OpenMP/F16C kernel & CUDA preflight checker
+│   ├── download_vision_assets.py              # Unattended cold-start downloader/unpacker for DomainNet, MSCOCO-5K, SOP & 4 frozen backbones
 │   ├── verify_theorems.py                     # Automated numerical tightness witnesses for Theorems 1-3 & Prop. 1 (cold-start capable)
 │   ├── generate_paper_assets.py               # Deterministic generator of all 11 LaTeX tables & 7 vector PDF figures
 │   ├── export_hf_operators.py                 # Exports all 23 pre-calibrated .safetensors operators + SHA-256 manifest
+│   ├── export_hf_eval_bundles.py              # Stages 12 frozen .faiss snapshots + 24 zero-pickle CSR/label query bundles for `hub-eval`
 │   └── audit_paper_numbers.py                 # Pure-stdlib zero-dependency `--strict` JSON, prose, LaTeX log, PDF & hygiene auditor
 ├── outputs/                                   # All 7 audited 0-NaN empirical benchmark JSON ledgers (with provenance metadata)
 ├── docs/                                      # Complete mathematical proofs (THEOREMS_AND_PROOFS.md) & REPRODUCE.md
-├── tests/                                     # 23 unit tests (algebraic exactness, empty cells, CPU/GPU/FP16, Hub, CLI, tie-breaking, hygiene)
+├── tests/                                     # 25 unit tests (algebraic exactness, empty cells, CPU/GPU/FP16, Hub/hub-eval, CLI, hygiene)
 └── reproduce_all.sh                           # One-command driver (`--quick` | `--theorems` | `--full` pipeline)
 ```
 
@@ -169,8 +185,8 @@ Run the one-command fast verification (zero external datasets required):
 
 ## 5. Open-Science Archives, License & Citation
 
-- **Source Code & Benchmark Ledgers:** [`https://github.com/Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ) (Zenodo Software Archive `v1.0.1`: [`10.5281/zenodo.25269960`](https://doi.org/10.5281/zenodo.25269960))
-- **Pre-Calibrated SafeTensors Operators (23 Suites, `427.80 MiB`):** [`https://huggingface.co/Sanicee/CARAT-PQ`](https://huggingface.co/Sanicee/CARAT-PQ)
+- **Source Code & Benchmark Ledgers:** [`https://github.com/Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ) (Zenodo Software Archive `v1.0.2`: [`10.5281/zenodo.25273229`](https://doi.org/10.5281/zenodo.25273229), Concept DOI: [`10.5281/zenodo.25265411`](https://doi.org/10.5281/zenodo.25265411))
+- **Pre-Calibrated SafeTensors Operators (23 Suites, `427.80 MiB`) & Frozen Evaluation Bundles (`eval_indices/` + `eval_queries/`):** [`https://huggingface.co/Sanicee/CARAT-PQ`](https://huggingface.co/Sanicee/CARAT-PQ)
 - **Preprint & Supplementary Proofs:** [`10.5281/zenodo.25265417`](https://doi.org/10.5281/zenodo.25265417)
 
 Released under the [MIT License](LICENSE). See [CITATION.cff](CITATION.cff) for machine-readable citation metadata:
@@ -183,6 +199,6 @@ Released under the [MIT License](LICENSE). See [CITATION.cff](CITATION.cff) for 
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.25265417},
   url       = {https://doi.org/10.5281/zenodo.25265417},
-  note      = {Software archive (v1.0.1): https://doi.org/10.5281/zenodo.25269960}
+  note      = {Software archive (v1.0.2): https://doi.org/10.5281/zenodo.25273229}
 }
 ```

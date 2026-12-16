@@ -46,7 +46,7 @@ def _resolve_endpoint(endpoint: Optional[str] = None) -> str:
 
 
 def _resolve_auth_headers(url: str, token: Optional[str] = None) -> Dict[str, str]:
-    headers: Dict[str, str] = {"User-Agent": "carat-pq-hub/1.0.1"}
+    headers: Dict[str, str] = {"User-Agent": "carat-pq-hub/1.0.2"}
     tok = token if token is not None else (
         os.environ.get("HF_TOKEN", "").strip() or os.environ.get("HUGGING_FACE_HUB_TOKEN", "").strip()
     )
@@ -326,3 +326,259 @@ def download_hub_operator(
             )
 
     return local_path, entry
+
+
+def _fetch_verified_repo_asset(
+    rel_path: str,
+    expected_sha256: Optional[str],
+    *,
+    repo_id: str = DEFAULT_HF_REPO_ID,
+    revision: str = "main",
+    cache_dir: Optional[str | Path] = None,
+    verify_sha256: bool = True,
+    force_download: bool = False,
+    token: Optional[str] = None,
+    endpoint: Optional[str] = None,
+) -> Path:
+    local_path = _fetch_repo_file(
+        rel_path,
+        repo_id=repo_id,
+        revision=revision,
+        cache_dir=cache_dir,
+        force_download=force_download,
+        token=token,
+        endpoint=endpoint,
+    )
+    if verify_sha256 and expected_sha256:
+        exp = str(expected_sha256).strip().lower()
+        act = sha256_file(local_path).lower()
+        if act != exp and not force_download:
+            local_path = _fetch_repo_file(
+                rel_path,
+                repo_id=repo_id,
+                revision=revision,
+                cache_dir=cache_dir,
+                force_download=True,
+                token=token,
+                endpoint=endpoint,
+            )
+            act = sha256_file(local_path).lower()
+        if act != exp:
+            try:
+                local_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise ValueError(f"SHA-256 integrity check failed for {rel_path}: expected {exp}, got {act}")
+    return local_path
+
+
+def list_hub_eval_suites(
+    repo_id: str = DEFAULT_HF_REPO_ID,
+    *,
+    domain: Optional[str] = None,
+    exclude_10m: bool = False,
+    revision: str = "main",
+    cache_dir: Optional[str | Path] = None,
+    token: Optional[str] = None,
+    endpoint: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """List pre-packaged zero-raw-vector evaluation suites (frozen ``.faiss`` + test queries/qrels) on Hub."""
+    manifest = fetch_hub_manifest(
+        repo_id=repo_id,
+        revision=revision,
+        cache_dir=cache_dir,
+        token=token,
+        endpoint=endpoint,
+    )
+    suites: List[Dict[str, Any]] = list(manifest.get("eval_suites", []))
+    if exclude_10m:
+        suites = [s for s in suites if not str(s.get("eval_id", "")).startswith("prod10m")]
+    if domain:
+        needle = domain.strip().lower()
+        suites = [
+            s
+            for s in suites
+            if needle in str(s.get("eval_id", "")).lower()
+            or needle in str(s.get("paper_table", "")).lower()
+            or needle in str(s.get("operator_path", "")).lower()
+        ]
+    return suites
+
+
+def resolve_hub_eval_entry(eval_id_or_suite: str, manifest: Dict[str, Any]) -> Dict[str, Any]:
+    """Resolve an ``eval_id`` (or operator ``suite_id``) against ``manifest['eval_suites']``."""
+    _, spec = parse_hf_operator_spec(eval_id_or_suite)
+    norm = spec.strip().lstrip("/")
+    stem = Path(norm).stem if norm.endswith((".safetensors", ".npz")) else norm
+    suites: List[Dict[str, Any]] = list(manifest.get("eval_suites", []))
+    if not suites:
+        raise ValueError("Remote MANIFEST.json does not contain 'eval_suites' entries")
+
+    for s in suites:
+        eid = str(s.get("eval_id", ""))
+        oid = str(s.get("operator_suite_id", ""))
+        if norm in (eid, oid) or stem in (eid, oid):
+            return dict(s)
+
+    low = stem.lower()
+    partial = [s for s in suites if low in str(s.get("eval_id", "")).lower()]
+    if len(partial) == 1:
+        return dict(partial[0])
+
+    avail = [str(s.get("eval_id", "")) for s in suites]
+    hint = [str(x["eval_id"]) for x in partial[:5]] if partial else avail[:6]
+    raise ValueError(
+        f"Unknown CARAT-PQ Hub evaluation suite {eval_id_or_suite!r} "
+        f"(available={len(avail)}; examples: {', '.join(hint)})."
+    )
+
+
+def evaluate_hub_suite(
+    eval_id_or_suite: str,
+    *,
+    repo_id: str = DEFAULT_HF_REPO_ID,
+    revision: str = "main",
+    dtype: str = "fp32",
+    backend: str = "cpu",
+    nprobe: Optional[int] = None,
+    num_threads: int = 0,
+    cache_dir: Optional[str | Path] = None,
+    verify_sha256: bool = True,
+    force_download: bool = False,
+    token: Optional[str] = None,
+    endpoint: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Pull frozen ``.faiss`` index + ``.safetensors`` operator + zero-pickle queries/qrels and reproduce paper accuracy."""
+    import time
+    import numpy as np
+    import torch
+
+    from .carat_transport import CARATPQTransport
+    from .faiss_pq_index import load_faiss_ivfpq_snapshot
+    from .metrics import evaluate_retrieval
+
+    if dtype not in ("fp32", "fp16"):
+        raise ValueError(f"dtype must be 'fp32' or 'fp16', got {dtype!r}")
+
+    parsed_repo, spec = parse_hf_operator_spec(eval_id_or_suite, default_repo_id=repo_id)
+    t_dl0 = time.perf_counter()
+    manifest = fetch_hub_manifest(
+        repo_id=parsed_repo,
+        revision=revision,
+        cache_dir=cache_dir,
+        force_download=force_download,
+        token=token,
+        endpoint=endpoint,
+    )
+    ev = resolve_hub_eval_entry(spec, manifest)
+    op_entry = resolve_hub_operator_entry(str(ev["operator_suite_id"]), manifest)
+
+    op_local = _fetch_verified_repo_asset(
+        str(op_entry["path"]),
+        str(op_entry.get("sha256", "")),
+        repo_id=parsed_repo,
+        revision=revision,
+        cache_dir=cache_dir,
+        verify_sha256=verify_sha256,
+        force_download=force_download,
+        token=token,
+        endpoint=endpoint,
+    )
+    idx_local = _fetch_verified_repo_asset(
+        str(ev["index_path"]),
+        str(ev.get("index_sha256", "")),
+        repo_id=parsed_repo,
+        revision=revision,
+        cache_dir=cache_dir,
+        verify_sha256=verify_sha256,
+        force_download=force_download,
+        token=token,
+        endpoint=endpoint,
+    )
+    qry_local = _fetch_verified_repo_asset(
+        str(ev["queries_path"]),
+        str(ev.get("queries_sha256", "")),
+        repo_id=parsed_repo,
+        revision=revision,
+        cache_dir=cache_dir,
+        verify_sha256=verify_sha256,
+        force_download=force_download,
+        token=token,
+        endpoint=endpoint,
+    )
+    dl_sec = time.perf_counter() - t_dl0
+
+    snap = load_faiss_ivfpq_snapshot(idx_local)
+    exec_backend = ("cuda" if torch.cuda.is_available() else "cpu") if backend == "auto" else backend
+    if exec_backend == "cuda" and not torch.cuda.is_available():
+        exec_backend = "cpu"
+
+    tr = CARATPQTransport.from_safetensors(
+        op_local,
+        snapshot=snap,
+        device=exec_backend,
+        override_norm_lut_dtype=dtype,  # type: ignore[arg-type]
+    )
+
+    # Zero-pickle deserialization of evaluation queries & ground truth
+    with np.load(qry_local, allow_pickle=False) as qz:
+        mode = str(qz["eval_mode"].item())
+        q1 = np.ascontiguousarray(qz["q1"], dtype=np.float32)
+        if mode == "csr_positives":
+            offsets = np.asarray(qz["gt_offsets"], dtype=np.int32)
+            flat = np.asarray(qz["gt_flat_ids"], dtype=np.int32)
+            gt_pos = [
+                set(int(x) for x in flat[int(offsets[i]) : int(offsets[i + 1])].tolist())
+                for i in range(offsets.shape[0] - 1)
+            ]
+            q_lbl = None
+            g_lbl = None
+        elif mode == "class_labels":
+            gt_pos = None
+            q_lbl = np.asarray(qz["query_labels"], dtype=np.int32)
+            g_lbl = np.asarray(qz["gallery_labels"], dtype=np.int32)
+        else:
+            raise ValueError(f"Unsupported eval_mode {mode!r} in {qry_local}")
+
+    eff_nprobe = int(nprobe) if nprobe is not None else int(ev["nprobe"])
+    topk = int(ev.get("topk", 100))
+    if exec_backend == "cpu":
+        _, ids, stats = tr.search_cpu(q1, topk=topk, nprobe=eff_nprobe, num_threads=int(num_threads))
+    else:
+        _, ids, stats = tr.search(q1, topk=topk, nprobe=eff_nprobe)
+
+    metrics = evaluate_retrieval(
+        ids,
+        query_labels=q_lbl,
+        gallery_labels=g_lbl,
+        gt_positives=gt_pos,
+        map_k=100,
+    )
+    prim_k = str(ev["primary_metric"])
+    sec_k = str(ev["secondary_metric"])
+    meas_prim = round(float(metrics[prim_k]), 2)
+    meas_sec = round(float(metrics[sec_k]), 2)
+    pap_prim = float(ev["paper_table_primary"])
+    pap_sec = float(ev["paper_table_secondary"])
+
+    return {
+        "eval_id": str(ev["eval_id"]),
+        "paper_table": str(ev["paper_table"]),
+        "backend": exec_backend,
+        "norm_lut_dtype": dtype,
+        "ntotal": int(snap.ntotal),
+        "num_queries": int(q1.shape[0]),
+        "nprobe": eff_nprobe,
+        "sha256_verified": bool(verify_sha256),
+        "zero_pickle_verified": True,
+        "primary_metric": prim_k,
+        "measured_primary": meas_prim,
+        "paper_table_primary": pap_prim,
+        "abs_diff_vs_paper_primary": round(abs(meas_prim - pap_prim), 2),
+        "secondary_metric": sec_k,
+        "measured_secondary": meas_sec,
+        "paper_table_secondary": pap_sec,
+        "abs_diff_vs_paper_secondary": round(abs(meas_sec - pap_sec), 2),
+        "qps": round(float(stats["qps"]), 1),
+        "download_and_cache_seconds": round(dl_sec, 3),
+    }

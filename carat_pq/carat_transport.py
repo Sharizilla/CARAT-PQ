@@ -809,6 +809,15 @@ class CARATPQTransport:
                         "unit-normalize gallery/calibration embeddings or load with override_norm_lut_dtype='fp32'"
                     )
                 inst.S_lut_t = s_raw.to(dtype=torch.float16, device=inst.device)
+            elif override_norm_lut_dtype == "fp32" and s_raw.dtype == torch.float16:
+                # Recompute exact FP32 S_lut in closed form (<10 ms) from serialized FP32 (W_glob_rot, h_cells, pq_codebooks)
+                cb_flat_T = inst.pq_cb_t.permute(0, 2, 1)  # (M, d_sub, B)
+                wc_m = inst.W_glob_rot_t.unsqueeze(0).view(1, d1, M_pq, d_sub).permute(0, 2, 1, 3)
+                quad_shared = torch.matmul(wc_m, cb_flat_T.unsqueeze(0)).pow(2).sum(dim=2)  # (1, M, B)
+                gc = torch.matmul(inst.h_cells_t, inst.W_glob_rot_t)  # (Kc, d0)
+                lin_all = 2.0 * torch.matmul(gc.view(Kc, M_pq, 1, d_sub), cb_flat_T.unsqueeze(0)).squeeze(2)
+                base_all = (inst.h_cells_t.pow(2).sum(dim=1) / float(M_pq))[:, None, None]
+                inst.S_lut_t = (base_all + lin_all + quad_shared).to(dtype=torch.float32, device=inst.device)
             else:
                 inst.S_lut_t = s_raw.to(dtype=torch.float32, device=inst.device)
         else:

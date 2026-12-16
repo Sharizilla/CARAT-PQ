@@ -136,7 +136,7 @@ def collect_run_metadata(seed: int, argv: Optional[list[str]] = None, cwd: Optio
     except Exception:
         pass
 
-    carat_ver = "1.0.1"
+    carat_ver = "1.0.2"
     try:
         from . import __version__ as _ver
 
@@ -367,15 +367,38 @@ def ensure_cached_visual_features(
         return
 
     data_root = Path(os.environ.get("CARAT_DATA_ROOT", str(Path.home() / "work" / "datasets" / "retrieval")))
+    model_root = Path(os.environ.get("CARAT_MODEL_ROOT", str(Path.home() / "work" / "models")))
+    dl_script = repo_root / "scripts" / "download_vision_assets.py"
     if any(not (data_root / ds).exists() for ds in missing_ds):
-        ds_str = " ".join(missing_ds)
-        mod_str = " ".join(models)
-        miss_preview = ", ".join(str(p) for p in missing_files[:4])
-        raise SystemExit(
-            f"[{caller}] Missing prerequisite visual feature caches ({miss_preview}) and raw datasets were not found at {data_root}.\n"
-            f"Configure CARAT_DATA_ROOT / CARAT_MODEL_ROOT and run:\n"
-            f"  python benchmarks/extract_vision_features.py --datasets {ds_str} --models {mod_str}"
-        )
+        auto_off = os.environ.get("CARAT_NO_AUTO_DOWNLOAD", "").strip().lower() in {"1", "true", "yes"}
+        if not auto_off and dl_script.is_file():
+            dl_cmd = [
+                sys.executable,
+                "-u",
+                str(dl_script),
+                "--datasets",
+                *missing_ds,
+                "--models",
+                *models,
+                "--data-root",
+                str(data_root),
+                "--model-root",
+                str(model_root),
+                "--log-interval",
+                str(log_interval),
+            ]
+            if no_tqdm:
+                dl_cmd.append("--no-tqdm")
+            print(f"[{caller}] Raw visual assets missing at {data_root}; auto-downloading ({', '.join(missing_ds)})...")
+            subprocess.run(dl_cmd, cwd=str(repo_root), check=True)
+        else:
+            ds_str = " ".join(missing_ds)
+            mod_str = " ".join(models)
+            miss_preview = ", ".join(str(p) for p in missing_files[:4])
+            raise SystemExit(
+                f"[{caller}] Missing prerequisite visual feature caches ({miss_preview}) and raw datasets were not found at {data_root}.\n"
+                f"Run `python scripts/download_vision_assets.py --datasets {ds_str} --models {mod_str}` or configure CARAT_DATA_ROOT / CARAT_MODEL_ROOT."
+            )
 
     cmd = [
         sys.executable,

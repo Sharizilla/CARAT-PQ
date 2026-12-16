@@ -248,6 +248,14 @@ def main() -> None:
     )
 
     total_bytes = sum(e["size_bytes"] for e in manifest_entries)
+    manifest_p = OUT_CKPT_DIR / "MANIFEST.json"
+    prev_manifest = {}
+    if manifest_p.is_file():
+        try:
+            prev_manifest = json.loads(manifest_p.read_text(encoding="utf-8"))
+        except Exception:
+            prev_manifest = {}
+
     manifest_obj = {
         "project": "CARAT-PQ",
         "format_version": "carat_pq_v1",
@@ -257,7 +265,17 @@ def main() -> None:
         "exported_operator_config": CARATPQConfig(norm_lut_dtype="fp16").__dict__,
         "operators": manifest_entries,
     }
-    manifest_p = OUT_CKPT_DIR / "MANIFEST.json"
+    if prev_manifest.get("eval_indices") and prev_manifest.get("eval_suites"):
+        for k_keep in (
+            "num_eval_indices",
+            "num_eval_suites",
+            "eval_indices_total_size_mib",
+            "eval_queries_total_size_mib",
+            "eval_indices",
+            "eval_suites",
+        ):
+            if k_keep in prev_manifest:
+                manifest_obj[k_keep] = prev_manifest[k_keep]
     manifest_p.write_text(json.dumps(manifest_obj, indent=2) + "\n", encoding="utf-8")
 
     # Write HF Model Card README.md inside checkpoints/
@@ -274,11 +292,11 @@ tags:
   - cross-modal-retrieval
 ---
 
-# CARAT-PQ: Pre-Calibrated Zero-Reindex Codebook-Adjoint Transport Operators (`v1.0.1`)
+# CARAT-PQ: Pre-Calibrated Zero-Reindex Codebook-Adjoint Transport Operators & Evaluation Bundles (`v1.0.2`)
 
-This repository hosts all **{len(manifest_entries)} pre-calibrated `.safetensors` CARAT-PQ operators** (`{manifest_obj['total_size_mib']:.2f} MiB` total, hardware `FP16` static norm lookup tables `S_lut`) for **CARAT-PQ** (*Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases*).
+This repository hosts all **{len(manifest_entries)} pre-calibrated `.safetensors` CARAT-PQ operators** (`{manifest_obj['total_size_mib']:.2f} MiB` total, hardware `FP16` static norm lookup tables `S_lut`), **12 deduplicated frozen legacy `.faiss` indices** (`eval_indices/*.faiss`, `814.30 MiB`), and **24 zero-pickle (`allow_pickle=False`) compressed CSR/label query bundles** (`eval_queries/*.npz`, `160.59 MiB`) for **CARAT-PQ** (*Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases*).
 
-- **Code & Benchmark Suite:** [`https://github.com/Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ) (Zenodo Software `v1.0.1`: [`10.5281/zenodo.25269960`](https://doi.org/10.5281/zenodo.25269960))
+- **Code & Benchmark Suite:** [`https://github.com/Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ) (Zenodo Software `v1.0.2`: [`10.5281/zenodo.25273229`](https://doi.org/10.5281/zenodo.25273229), Concept DOI: [`10.5281/zenodo.25265411`](https://doi.org/10.5281/zenodo.25265411))
 - **Preprint & Supplementary Proofs:** [`10.5281/zenodo.25265417`](https://doi.org/10.5281/zenodo.25265417)
 
 ## Contents & Integrity Verification
@@ -288,43 +306,53 @@ This repository hosts all **{len(manifest_entries)} pre-calibrated `.safetensors
 - `million_scale/` (3 operators):
   - `nq1m_minilm_l6_384_to_e5_large_1024.safetensors` & `nq1m_minilm_l6_384_to_bge_large_1024.safetensors` (`1,000,000` real Wikipedia passages, `IVF1024-OPQ48`);
   - `prod10m_clip_b16_to_siglip2_b16.safetensors` (`10,000,000`-vector `IVF4096-OPQ64` index).
-- `MANIFEST.json`: Complete dimensions, `exported_operator_config`, `fit_stats` (warm-session batch export timings, e.g., `0.52 s` / `0.62 s` on `NQ-1M`, vs. first-call cold-session `1.70 s` / `0.49 s` in Table 6 including initial LAPACK/OpenMP & CUDA workspace initialization), byte sizes, and SHA-256 checksums for all {len(manifest_entries)} operators.
+- `eval_indices/` (12 `.faiss` snapshots, `814.30 MiB`) & `eval_queries/` (24 zero-pickle `.npz` CSR/label query bundles, `160.59 MiB`): Enables `0.00-pp` exact paper-table reproduction via `carat-pq hub-eval` on CPU or GPU without downloading 40+ GiB of raw corpora.
+- `MANIFEST.json`: Complete dimensions, `exported_operator_config`, `fit_stats` (warm-session batch export timings, e.g., `0.52 s` / `0.62 s` on `NQ-1M`, vs. first-call cold-session `1.70 s` / `0.49 s` in Table 6 including initial LAPACK/OpenMP & CUDA workspace initialization), byte sizes, SHA-256 checksums, and paper reference metrics for all {len(manifest_entries)} operators and 24 evaluation suites.
 - `SHA256SUMS.txt`: Verifiable via `sha256sum -c SHA256SUMS.txt`.
 - **Memory Accounting (`metadata_mb_active` vs. `.safetensors` Size):** Online C++17 `search_cpu()` retains only `(W_glob_rot, h_cells, nu_native, S_lut)` (`153.50 MiB` at 10M, `33.50 MiB` on `NQ-1M` in binary `MiB = 2^20 B`), while each `.safetensors` archive (e.g., `163.51 MiB` at 10M) additionally serializes offline manifold-isometry and legacy-routing audit tensors (`W_glob` `1.50 MiB`, `mu_legacy` `8.00 MiB`, `pq_codebooks` `0.50 MiB`, plus means/bias `0.0078 MiB` = `+10.01 MiB`). Alongside the `uint8` PQ codes (`610.35 MiB` at 10M, `45.78 MiB` on `NQ-1M`), FAISS and CARAT-PQ share the identical `N x 8 B` `int64` document-ID array (`76.29 MiB` / `7.63 MiB`).
 
-## One-Command Pulling, SHA-256 Verification & Usage (`carat-pq` CLI & Python SDK)
+## One-Command Pulling, SHA-256 Verification & Exact Paper Table Reproduction (`carat-pq` CLI & Python SDK)
 
 ```bash
-# List all 23 hosted operators, verify SHA-256 + manifold invariants, and benchmark C++17/CUDA search latency (zero datasets required):
+# 1. List all 23 hosted operators, verify SHA-256 + manifold invariants, and benchmark C++17/CUDA search latency (zero datasets required):
 carat-pq hub-list
 carat-pq hub-inspect beir_scifact_minilm_l6_384_to_e5_large_1024 --bench-kernel
 carat-pq hub-inspect prod10m_clip_b16_to_siglip2_b16 --bench-kernel
 
-# Or pass `hf://` directly to `carat-pq search` against a local frozen .faiss index:
+# 2. Reproduce exact 0.00-pp paper-table metrics (Tables 2, 3, 4 & 6) on CPU or GPU directly from hosted frozen .faiss indices + zero-pickle queries:
+carat-pq hub-eval beir_scifact_minilm_l6_384_to_e5_large_1024
+carat-pq hub-eval nq1m_minilm_l6_384_to_e5_large_1024
+carat-pq hub-eval prod10m_clip_b16_to_siglip2_b16
+carat-pq hub-eval --all --skip-10m
+
+# 3. Or pass `hf://` directly to `carat-pq search` against a local frozen .faiss index:
 carat-pq search --faiss-index beir_nq1m_minilm_384_ivf1024_opq48.faiss --operator hf://nq1m_minilm_l6_384_to_e5_large_1024 --queries q1.npy
 ```
 
 ```python
-from carat_pq import CARATPQTransport, list_hub_operators, load_faiss_ivfpq_snapshot
+from carat_pq import CARATPQTransport, evaluate_hub_suite, list_hub_eval_suites, list_hub_operators
 
 # 1. Pull & cryptographically verify any operator directly from Sanicee/CARAT-PQ (zero extra dependencies beyond core carat-pq):
-print(len(list_hub_operators()))  # 23
+print(len(list_hub_operators()), len(list_hub_eval_suites()))  # 23, 24
 op_meta = CARATPQTransport.from_hub("nq1m_minilm_l6_384_to_e5_large_1024", snapshot=None)
 
-# 2. Either mount synthetic compressed codes for instant zero-dataset kernel profiling, or bind a frozen .faiss index:
+# 2. Either mount synthetic compressed codes for instant zero-dataset kernel profiling, or evaluate any paper suite to 0.00 pp:
 op_meta.bind_synthetic_codes(n_docs=65536, seed=42)
-# snap_nq1m = load_faiss_ivfpq_snapshot("beir_nq1m_minilm_384_ivf1024_opq48.faiss")
-# op_meta.bind_snapshot(snap_nq1m)
 scores, ids, stats = op_meta.search_cpu(q1_queries, topk=100, nprobe=16)
+res = evaluate_hub_suite("beir_scifact_minilm_l6_384_to_e5_large_1024")
 ```
 """
     readme_p = OUT_CKPT_DIR / "README.md"
     readme_p.write_text(hf_readme, encoding="utf-8")
 
-    # Generate SHA256SUMS.txt covering all .safetensors + MANIFEST.json + README.md
+    # Generate SHA256SUMS.txt covering all .safetensors (+ eval_indices/eval_queries if present) + MANIFEST.json + README.md
     sha_lines = []
     for e in manifest_entries:
         sha_lines.append(f"{e['sha256']}  {e['path']}")
+    for idx_v in manifest_obj.get("eval_indices", []):
+        sha_lines.append(f"{idx_v['sha256']}  {idx_v['path']}")
+    for ev in manifest_obj.get("eval_suites", []):
+        sha_lines.append(f"{ev['queries_sha256']}  {ev['queries_path']}")
     sha_lines.append(f"{sha256_file(manifest_p)}  MANIFEST.json")
     sha_lines.append(f"{sha256_file(readme_p)}  README.md")
     (OUT_CKPT_DIR / "SHA256SUMS.txt").write_text("\n".join(sha_lines) + "\n", encoding="utf-8")

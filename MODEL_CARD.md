@@ -1,26 +1,33 @@
-# CARAT-PQ Calibrated Operator Checkpoints (`safetensors`)
+# CARAT-PQ Calibrated Operator Checkpoints & Evaluation Bundles (`safetensors` + `faiss`)
 
-This document describes the **23 pre-calibrated CARAT-PQ** (`carat_pq_v1`, `427.80 MiB` total) `.safetensors` codebook-adjoint transport operators hosted on Hugging Face ([`Sanicee/CARAT-PQ`](https://huggingface.co/Sanicee/CARAT-PQ)), paired with the official source repository ([`Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ), Zenodo Software `v1.0.1` DOI: [`10.5281/zenodo.25269960`](https://doi.org/10.5281/zenodo.25269960)) and preprint archive ([`10.5281/zenodo.25265417`](https://doi.org/10.5281/zenodo.25265417)).
+This document describes the **23 pre-calibrated CARAT-PQ** (`carat_pq_v1`, `427.80 MiB` total) `.safetensors` codebook-adjoint transport operators, **12 deduplicated frozen legacy `.faiss` compressed indices** (`eval_indices/*.faiss`, `814.30 MiB`), and **24 zero-pickle (`allow_pickle=False`) compressed CSR/label query bundles** (`eval_queries/*.npz`, `160.59 MiB`) hosted on Hugging Face ([`Sanicee/CARAT-PQ`](https://huggingface.co/Sanicee/CARAT-PQ)), paired with the official source repository ([`Sharizilla/CARAT-PQ`](https://github.com/Sharizilla/CARAT-PQ), Zenodo Software `v1.0.2` DOI: [`10.5281/zenodo.25273229`](https://doi.org/10.5281/zenodo.25273229), Concept DOI: [`10.5281/zenodo.25265411`](https://doi.org/10.5281/zenodo.25265411)) and preprint archive ([`10.5281/zenodo.25265417`](https://doi.org/10.5281/zenodo.25265417)).
 
 ## Format & Security Invariants
 
-- **Zero Pickle Execution:** Every operator is stored strictly in Hugging Face `.safetensors` format (`W_glob`, `b_glob`, `mean_0`, `mean_1`, `W_glob_rot`, `h_cells`, `nu_native`, `mu_legacy`, `pq_codebooks`, and 16-bit IEEE-754 `FP16` static norm lookup table `S_lut`) with embedded JSON configuration (`config_json`) and calibration statistics (`fit_stats_json`) in the `.safetensors` metadata header (indexed by `MANIFEST.json`'s `exported_operator_config`).
-- **Deserialization Manifold Verification:** `CARATPQTransport.from_safetensors(path, snapshot=None)` and `CARATPQTransport.from_hub(suite_id, snapshot=None)` support both snapshot-free manifold inspection (verifying cryptographic SHA-256 against `MANIFEST.json`, format version, `(d0, d1, Kc, M_pq, B_pq, d_sub)` geometry, `d1 >= d0`, `torch.isfinite` across all tensors, positive singular spectrum of `W_glob`, unit $\ell_2$-norm on lifted routing centroids $\nu_c^{(1)} \in \mathbb{S}^{d_1-1}$, `FP16` `S_lut <= 65,504` range, and `W_glob_rot` OPQ isometry) and direct snapshot binding via `snapshot`, `bind_snapshot(snap)`, or zero-dataset kernel profiling via `bind_synthetic_codes()`.
+- **Zero Pickle Execution:** Every operator is stored strictly in Hugging Face `.safetensors` format (`W_glob`, `b_glob`, `mean_0`, `mean_1`, `W_glob_rot`, `h_cells`, `nu_native`, `mu_legacy`, `pq_codebooks`, and 16-bit IEEE-754 `FP16` static norm lookup table `S_lut`) with embedded JSON configuration (`config_json`) and calibration statistics (`fit_stats_json`) in the `.safetensors` metadata header (indexed by `MANIFEST.json`'s `exported_operator_config`). All 24 evaluation query bundles in `eval_queries/*.npz` serialize plain numeric `float32` / `int32` CSR or class-label arrays and are loaded strictly with `np.load(..., allow_pickle=False)`.
+- **Deserialization Manifold Verification & Exact `FP32` Norm-Table Recomputation:** `CARATPQTransport.from_safetensors(path, snapshot=None)` and `CARATPQTransport.from_hub(suite_id, snapshot=None)` support both snapshot-free manifold inspection (verifying cryptographic SHA-256 against `MANIFEST.json`, format version, `(d0, d1, Kc, M_pq, B_pq, d_sub)` geometry, `d1 >= d0`, `torch.isfinite` across all tensors, positive singular spectrum of `W_glob`, unit $\ell_2$-norm on lifted routing centroids $\nu_c^{(1)} \in \mathbb{S}^{d_1-1}$, `FP16` `S_lut <= 65,504` range, and `W_glob_rot` OPQ isometry) and direct snapshot binding via `snapshot`, `bind_snapshot(snap)`, or zero-dataset kernel profiling via `bind_synthetic_codes()`. Passing `override_norm_lut_dtype="fp32"` (default in `carat-pq hub-eval`) recomputes the exact closed-form `FP32` static norm table `S_lut` in `< 10 ms` from the serialized `FP32` `(W_glob_rot, h_cells, pq_codebooks)` tensors so every paper table score reproduces to `0.00 pp`.
 
-## One-Command Pulling & Verification (CLI & Python SDK)
+## One-Command Pulling, Verification & Exact Paper Table Reproduction (CLI & Python SDK)
 
 ```bash
-# List all 23 operators on Hugging Face Hub (`Sanicee/CARAT-PQ`) and verify/benchmark any suite in ~5 seconds:
+# 1. List all 23 operators on Hugging Face Hub (`Sanicee/CARAT-PQ`) and verify/benchmark any suite in ~5 seconds:
 carat-pq hub-list
 carat-pq hub-inspect beir_scifact_minilm_l6_384_to_e5_large_1024 --bench-kernel
 carat-pq hub-inspect prod10m_clip_b16_to_siglip2_b16 --bench-kernel
+
+# 2. Reproduce exact 0.00-pp paper table metrics (Tables 2, 3, 4 & 6) directly from hosted frozen .faiss indices + zero-pickle queries:
+carat-pq hub-eval beir_scifact_minilm_l6_384_to_e5_large_1024
+carat-pq hub-eval nq1m_minilm_l6_384_to_e5_large_1024
+carat-pq hub-eval prod10m_clip_b16_to_siglip2_b16
+carat-pq hub-eval --all --skip-10m
 ```
 
 ```python
-from carat_pq import CARATPQTransport
+from carat_pq import CARATPQTransport, evaluate_hub_suite
 
 op = CARATPQTransport.from_hub("nq1m_minilm_l6_384_to_e5_large_1024", snapshot=None)
 op.bind_synthetic_codes(n_docs=65536, seed=42)
+res = evaluate_hub_suite("beir_scifact_minilm_l6_384_to_e5_large_1024")
 ```
 
 ## Suite Coverage (23 Operators)

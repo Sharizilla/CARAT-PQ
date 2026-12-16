@@ -991,9 +991,12 @@ class TestCARATPQInvariants(unittest.TestCase):
         targets = [
             [sys.executable, "-m", "carat_pq", "--help"],
             [sys.executable, "-m", "carat_pq.cli", "--help"],
+            [sys.executable, "-m", "carat_pq", "hub-eval", "--help"],
             [sys.executable, str(ROOT / "scripts" / "check_env.py"), "--help"],
             [sys.executable, str(ROOT / "scripts" / "verify_theorems.py"), "--help"],
             [sys.executable, str(ROOT / "scripts" / "audit_paper_numbers.py"), "--help"],
+            [sys.executable, str(ROOT / "scripts" / "download_vision_assets.py"), "--help"],
+            [sys.executable, str(ROOT / "scripts" / "export_hf_eval_bundles.py"), "--help"],
             [sys.executable, str(ROOT / "benchmarks" / "run_vision_and_crossmodal.py"), "--help"],
             [sys.executable, str(ROOT / "benchmarks" / "run_1m_dual_track.py"), "--help"],
             [sys.executable, str(ROOT / "benchmarks" / "run_beir_rag_and_hybrid.py"), "--help"],
@@ -1304,6 +1307,224 @@ class TestCARATPQInvariants(unittest.TestCase):
                     )
                 self.assertEqual(rc3, 0)
                 self.assertTrue(out_npz.is_file())
+
+    def test_hub_eval_zero_pickle_and_exact_fp32_parity(self) -> None:
+        from contextlib import contextmanager, redirect_stdout
+        from http.server import HTTPServer, SimpleHTTPRequestHandler
+        import hashlib
+        import io
+        import json
+        import threading
+
+        import faiss
+        from carat_pq import evaluate_hub_suite, list_hub_eval_suites
+        from carat_pq.cli import main as cli_main
+        from carat_pq.metrics import evaluate_retrieval
+
+        @contextmanager
+        def _serve_dir(root_dir: Path):
+            class _QuietHandler(SimpleHTTPRequestHandler):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, directory=str(root_dir), **kwargs)
+
+                def log_message(self, format: str, *args) -> None:  # noqa: A002
+                    return
+
+            srv = HTTPServer(("localhost", 0), _QuietHandler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                yield f"http://localhost:{srv.server_port}"
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=2.0)
+
+        with tempfile.TemporaryDirectory() as tmpd:
+            tdir = Path(tmpd)
+            repo_root = tdir / "Sanicee" / "CARAT-PQ" / "resolve" / "main"
+            op_rel = "beir_rag/mock_eval_op.safetensors"
+            idx_rel = "eval_indices/mock_eval_idx.faiss"
+            qry_rel = "eval_queries/mock_eval_op.npz"
+            for rel in (op_rel, idx_rel, qry_rel):
+                (repo_root / rel).parent.mkdir(parents=True, exist_ok=True)
+
+            # Reference FP32 operator (paper table precision) vs FP16-serialized Hub checkpoint
+            tr_fp32 = CARATPQTransport(CARATPQConfig(norm_lut_dtype="fp32"), device="cpu").fit(
+                self.snap, self.z0_cal, self.z1_cal
+            )
+            tr_fp16 = CARATPQTransport(CARATPQConfig(norm_lut_dtype="fp16"), device="cpu").fit(
+                self.snap, self.z0_cal, self.z1_cal
+            )
+            tr_fp16.save_safetensors(repo_root / op_rel)
+            faiss.write_index(self.snap.faiss_index, str(repo_root / idx_rel))
+
+            _, ref_ids, _ = tr_fp32.search_cpu(self.q1, topk=100, nprobe=8)
+            gt_pos = [{int(ref_ids[i, 0]), int(ref_ids[i, 2])} for i in range(self.q1.shape[0])]
+            ref_metrics = evaluate_retrieval(ref_ids, gt_positives=gt_pos, map_k=100)
+            pap_ndcg = round(float(ref_metrics["NDCG@10"]), 2)
+            pap_r100 = round(float(ref_metrics["R@100"]), 2)
+
+            offsets = [0]
+            flat_ids = []
+            for s in gt_pos:
+                ordered = sorted(int(x) for x in s)
+                flat_ids.extend(ordered)
+                offsets.append(len(flat_ids))
+            np.savez_compressed(
+                repo_root / qry_rel,
+                eval_mode=np.array("csr_positives"),
+                q1=np.ascontiguousarray(self.q1, dtype=np.float32),
+                gt_offsets=np.asarray(offsets, dtype=np.int32),
+                gt_flat_ids=np.asarray(flat_ids, dtype=np.int32),
+            )
+
+            op_sha = hashlib.sha256((repo_root / op_rel).read_bytes()).hexdigest()
+            idx_sha = hashlib.sha256((repo_root / idx_rel).read_bytes()).hexdigest()
+            qry_sha = hashlib.sha256((repo_root / qry_rel).read_bytes()).hexdigest()
+            manifest = {
+                "project": "CARAT-PQ",
+                "format_version": "carat_pq_v1",
+                "num_operators": 1,
+                "num_eval_indices": 1,
+                "num_eval_suites": 1,
+                "operators": [
+                    {
+                        "suite_id": "mock_eval_op",
+                        "path": op_rel,
+                        "domain": "beir_scifact",
+                        "source_encoder": "mock_64",
+                        "target_encoder": "mock_96",
+                        "d0": 64,
+                        "d1": 96,
+                        "Kc": 32,
+                        "M_pq": 8,
+                        "n_cal": int(self.z0_cal.shape[0]),
+                        "norm_lut_dtype": "fp16",
+                        "size_bytes": int((repo_root / op_rel).stat().st_size),
+                        "size_mib": 0.1,
+                        "sha256": op_sha,
+                        "fit_stats": tr_fp16.fit_stats,
+                    }
+                ],
+                "eval_indices": [
+                    {
+                        "path": idx_rel,
+                        "size_bytes": int((repo_root / idx_rel).stat().st_size),
+                        "size_mib": 0.1,
+                        "sha256": idx_sha,
+                    }
+                ],
+                "eval_suites": [
+                    {
+                        "eval_id": "mock_eval_op",
+                        "operator_suite_id": "mock_eval_op",
+                        "paper_table": "Table 2",
+                        "domain": "beir_scifact",
+                        "index_path": idx_rel,
+                        "index_sha256": idx_sha,
+                        "queries_path": qry_rel,
+                        "queries_sha256": qry_sha,
+                        "eval_mode": "csr_positives",
+                        "nprobe": 8,
+                        "topk": 100,
+                        "primary_metric": "NDCG@10",
+                        "secondary_metric": "R@100",
+                        "paper_table_primary": pap_ndcg,
+                        "paper_table_secondary": pap_r100,
+                    }
+                ],
+            }
+            (repo_root / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            cache_dir = tdir / "eval_cache"
+            with _serve_dir(tdir) as ep:
+                suites = list_hub_eval_suites(cache_dir=cache_dir, endpoint=ep)
+                self.assertEqual(len(suites), 1)
+                res_fp32 = evaluate_hub_suite("mock_eval_op", dtype="fp32", backend="cpu", cache_dir=cache_dir, endpoint=ep)
+                self.assertTrue(res_fp32["sha256_verified"])
+                self.assertTrue(res_fp32["zero_pickle_verified"])
+                self.assertEqual(res_fp32["abs_diff_vs_paper_primary"], 0.0)
+                self.assertEqual(res_fp32["abs_diff_vs_paper_secondary"], 0.0)
+
+                buf_cli = io.StringIO()
+                with redirect_stdout(buf_cli):
+                    rc = cli_main(["hub-eval", "--all", "--backend", "cpu", "--cache-dir", str(cache_dir), "--endpoint", ep])
+                self.assertEqual(rc, 0)
+                parsed_cli = json.loads(buf_cli.getvalue())
+                self.assertEqual(parsed_cli["evaluated_suites"], 1)
+                self.assertEqual(parsed_cli["max_abs_diff_vs_paper_primary_pp"], 0.0)
+
+                # Tampered query bundle SHA-256 must fail closed
+                manifest["eval_suites"][0]["queries_sha256"] = "f" * 64
+                (repo_root / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    evaluate_hub_suite(
+                        "mock_eval_op",
+                        cache_dir=tdir / "bad_eval_cache",
+                        force_download=True,
+                        endpoint=ep,
+                    )
+
+    def test_download_vision_assets_cli_and_skip_idempotency(self) -> None:
+        import os
+        from carat_pq.progress import ensure_cached_visual_features
+
+        with tempfile.TemporaryDirectory() as tmpd:
+            tdir = Path(tmpd)
+            mroot = tdir / "models"
+            droot = tdir / "datasets"
+            for folder, wname in (
+                ("clip-vit-base-patch16", "pytorch_model.bin"),
+                ("siglip2-base-patch16-256", "model.safetensors"),
+                ("dinov2-base", "model.safetensors"),
+                ("clip-vit-large-patch14", "model.safetensors"),
+            ):
+                mdir = mroot / folder
+                mdir.mkdir(parents=True, exist_ok=True)
+                (mdir / "config.json").write_text("{}", encoding="utf-8")
+                (mdir / wname).write_bytes(b"stub_weights")
+
+            for ds in ("domainnet", "mscoco5k"):
+                (droot / ds / "images").mkdir(parents=True, exist_ok=True)
+                (droot / ds / "manifest.json").write_text("{}", encoding="utf-8")
+            (droot / "sop").mkdir(parents=True, exist_ok=True)
+            for fn in ("corpus-00000-of-00001.parquet", "query-00000-of-00001.parquet", "qrels-00000-of-00001.parquet"):
+                (droot / "sop" / fn).write_bytes(b"P" * 2048)
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "download_vision_assets.py"),
+                    "--model-root",
+                    str(mroot),
+                    "--data-root",
+                    str(droot),
+                    "--no-tqdm",
+                ],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertNotIn("\r", proc.stdout)
+            self.assertEqual(proc.stdout.count("[Model OK]"), 4)
+            self.assertEqual(proc.stdout.count("[Dataset OK]"), 3)
+
+            # Opt-out CARAT_NO_AUTO_DOWNLOAD=1 must fail fast offline without network calls when raw assets are absent
+            old_env = {k: os.environ.get(k) for k in ("CARAT_DATA_ROOT", "CARAT_MODEL_ROOT", "CARAT_NO_AUTO_DOWNLOAD")}
+            try:
+                os.environ["CARAT_DATA_ROOT"] = str(tdir / "empty_data")
+                os.environ["CARAT_MODEL_ROOT"] = str(tdir / "empty_models")
+                os.environ["CARAT_NO_AUTO_DOWNLOAD"] = "1"
+                with self.assertRaises(SystemExit):
+                    ensure_cached_visual_features(tdir / "empty_cache", ["domainnet"], ["clip_b16"], ROOT)
+            finally:
+                for k, v in old_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
 
 
 if __name__ == "__main__":

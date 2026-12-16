@@ -14,7 +14,9 @@ from .faiss_pq_index import (
 from .hub import (
     DEFAULT_HF_REPO_ID,
     download_hub_operator,
+    evaluate_hub_suite,
     fetch_hub_manifest,
+    list_hub_eval_suites,
     list_hub_operators,
 )
 from .metrics import evaluate_retrieval
@@ -33,7 +35,7 @@ from .progress import (
     worker_init_fn,
 )
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 __all__ = [
     "__version__",
@@ -51,10 +53,12 @@ __all__ = [
     "download_hub_operator",
     "ensure_cached_beir_features",
     "ensure_cached_visual_features",
+    "evaluate_hub_suite",
     "evaluate_retrieval",
     "fetch_hub_manifest",
     "fuse_hybrid_shard_scores",
     "gpu_peak_mem_mb",
+    "list_hub_eval_suites",
     "list_hub_operators",
     "load_faiss_ivfpq_snapshot",
     "print_stage",

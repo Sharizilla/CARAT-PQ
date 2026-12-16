@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "carat-pq"
-version = "1.0.1"
+version = "1.0.2"
 description = "CARAT-PQ: Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases"
 readme = "README.md"
 license = "MIT"
@@ -12,6 +12,18 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [
   {name = "Hao Chen"}
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: C++",
+  "Topic :: Database :: Database Engines/Servers",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 keywords = [
   "vector-database",
@@ -21,6 +33,14 @@ keywords = [
   "retrieval-augmented-generation",
   "backward-compatible-learning",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Sharizilla/CARAT-PQ"
+Repository = "https://github.com/Sharizilla/CARAT-PQ"
+"Pre-Calibrated Operators & Eval Snapshots" = "https://huggingface.co/Sanicee/CARAT-PQ"
+"Preprint (Zenodo DOI)" = "https://doi.org/10.5281/zenodo.25265417"
+"Software Archive (Concept DOI)" = "https://doi.org/10.5281/zenodo.25265411"
+"Issue Tracker" = "https://github.com/Sharizilla/CARAT-PQ/issues"
 dependencies = [
   "numpy>=1.24.0",
   "torch>=2.1.0",

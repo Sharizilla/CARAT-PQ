@@ -27,7 +27,7 @@ jobs:
           python -m pip install "numpy>=1.24.0" "faiss-cpu>=1.8.0" "safetensors>=0.4.0" "PyYAML>=6.0" "tqdm>=4.65.0"
           python -m pip install --no-deps .
 
-      - name: Run 23/23 mathematical, hardware-FP16, Hub, config, progress, CLI, packaging & hygiene unit tests
+      - name: Run 25/25 mathematical, hardware-FP16, Hub, hub-eval, config, progress, CLI, packaging & hygiene unit tests
         run: |
           python -m unittest discover -s tests -v
 
@@ -36,6 +36,8 @@ jobs:
           carat-pq info
           carat-pq hub-list --help
           carat-pq hub-inspect --help
+          carat-pq hub-eval --help
+          python scripts/download_vision_assets.py --help
           python -m carat_pq demo
           python examples/01_quickstart_zero_reindex.py
           python examples/02_hybrid_streaming_shards.py

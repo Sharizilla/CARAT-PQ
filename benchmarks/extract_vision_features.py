@@ -70,7 +70,14 @@ def _pil_collate(batch: List[Image.Image]) -> List[Image.Image]:
 
 def load_encoder(model_key: str, device: str = "cuda"):
     folder, _ = MODEL_SPECS[model_key]
-    mpath = str((MODEL_ROOT / folder).resolve())
+    target_dir = MODEL_ROOT / folder
+    has_weights = (target_dir / "model.safetensors").is_file() or (target_dir / "pytorch_model.bin").is_file()
+    if not ((target_dir / "config.json").is_file() and has_weights):
+        if os.environ.get("CARAT_NO_AUTO_DOWNLOAD", "").strip().lower() not in {"1", "true", "yes"}:
+            from scripts.download_vision_assets import download_visual_models
+
+            download_visual_models([model_key], MODEL_ROOT)
+    mpath = str(target_dir.resolve())
     processor = AutoProcessor.from_pretrained(mpath, local_files_only=True)
     model = AutoModel.from_pretrained(
         mpath, local_files_only=True, dtype=torch.bfloat16

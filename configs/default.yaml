@@ -4,7 +4,7 @@
 
 project:
   name: CARAT-PQ
-  version: "1.0.1"
+  version: "1.0.2"
   format_version: carat_pq_v1
 
 carat_pq_config:

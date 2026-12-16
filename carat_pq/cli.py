@@ -19,8 +19,10 @@ from . import (
     DEFAULT_HF_REPO_ID,
     __version__,
     build_faiss_ivfpq_snapshot,
+    evaluate_hub_suite,
     evaluate_retrieval,
     fetch_hub_manifest,
+    list_hub_eval_suites,
     list_hub_operators,
     load_faiss_ivfpq_snapshot,
 )
@@ -305,7 +307,57 @@ def _cmd_hub_inspect(args: argparse.Namespace) -> int:
 
     payload = (
         {"status": "ok", "repo_id": args.repo_id, "verified_count": len(results), "operators": results}
-        if len(results) > 1
+        if args.all or len(results) > 1
+        else {"status": "ok", "repo_id": args.repo_id, **results[0]}
+    )
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
+def _cmd_hub_eval(args: argparse.Namespace) -> int:
+    if not args.all and not args.suite:
+        raise ValueError("hub-eval requires either a <suite> ID (e.g. beir_scifact_minilm_l6_384_to_e5_large_1024) or --all")
+    if args.all:
+        targets = [
+            str(s["eval_id"])
+            for s in list_hub_eval_suites(
+                repo_id=args.repo_id,
+                domain=args.domain,
+                exclude_10m=args.skip_10m,
+                cache_dir=args.cache_dir,
+                endpoint=args.endpoint,
+            )
+        ]
+    else:
+        targets = [str(args.suite)]
+
+    results = []
+    max_diff_prim = 0.0
+    for target in targets:
+        res = evaluate_hub_suite(
+            target,
+            repo_id=args.repo_id,
+            dtype=args.dtype,
+            backend=args.backend,
+            nprobe=args.nprobe,
+            num_threads=args.threads,
+            cache_dir=args.cache_dir,
+            verify_sha256=True,
+            endpoint=args.endpoint,
+        )
+        max_diff_prim = max(max_diff_prim, float(res["abs_diff_vs_paper_primary"]))
+        results.append(res)
+
+    payload = (
+        {
+            "status": "ok",
+            "repo_id": args.repo_id,
+            "evaluated_suites": len(results),
+            "norm_lut_dtype": args.dtype,
+            "max_abs_diff_vs_paper_primary_pp": round(max_diff_prim, 2),
+            "results": results,
+        }
+        if args.all or len(results) > 1
         else {"status": "ok", "repo_id": args.repo_id, **results[0]}
     )
     print(json.dumps(payload, indent=2))
@@ -404,6 +456,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_hi.add_argument("--topk", type=int, default=100, help="Top-K candidates during --bench-kernel")
     p_hi.add_argument("--endpoint", default=None, help="Optional Hugging Face Hub endpoint override")
 
+    p_he = sub.add_parser(
+        "hub-eval",
+        help="Pull frozen .faiss snapshot + operator + queries from Hugging Face and reproduce exact paper accuracy",
+    )
+    p_he.add_argument(
+        "suite",
+        nargs="?",
+        default=None,
+        help="Evaluation suite ID (e.g. beir_scifact_minilm_l6_384_to_e5_large_1024, nq1m_minilm_l6_384_to_e5_large_1024, prod10m_clip_b16_to_siglip2_b16)",
+    )
+    p_he.add_argument("--all", action="store_true", help="Evaluate all matching suites (up to all 24 paper settings)")
+    p_he.add_argument("--skip-10m", action="store_true", help="When --all is set, skip the 696 MiB 10M index download")
+    p_he.add_argument("--domain", default=None, help="Optional filter (e.g. beir, scifact, domainnet, mscoco, nq1m, prod10m)")
+    p_he.add_argument("--repo-id", default=DEFAULT_HF_REPO_ID, help=f"Hugging Face model repo (default: {DEFAULT_HF_REPO_ID})")
+    p_he.add_argument(
+        "--dtype",
+        choices=["fp32", "fp16"],
+        default="fp32",
+        help="Recompute exact FP32 S_lut for 0.00-pp main-table parity (default: fp32) or evaluate hardware FP16 S_lut",
+    )
+    p_he.add_argument("--backend", choices=["cpu", "cuda", "auto"], default="cpu", help="Search execution backend")
+    p_he.add_argument("--nprobe", type=int, default=None, help="Optional nprobe override (default: paper table nprobe)")
+    p_he.add_argument("--threads", type=int, default=0, help="OpenMP threads for CPU search (0 = all cores)")
+    p_he.add_argument("--cache-dir", default=None, help="Optional local cache directory")
+    p_he.add_argument("--endpoint", default=None, help="Optional Hugging Face Hub endpoint override")
+
     return parser
 
 
@@ -417,6 +495,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "search": _cmd_search,
         "hub-list": _cmd_hub_list,
         "hub-inspect": _cmd_hub_inspect,
+        "hub-eval": _cmd_hub_eval,
     }
     return dispatch[args.command](args)
 

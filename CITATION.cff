@@ -2,16 +2,19 @@ cff-version: 1.2.0
 message: "If you use CARAT-PQ in your research or vector database systems, please cite the following work."
 title: "Codebook-Adjoint Regularized Asymmetric Transport for Zero-Reindex Cross-Model Upgrades in Product-Quantized Vector Databases"
 type: software
-version: "1.0.1"
-doi: "10.5281/zenodo.25269960"
+version: "1.0.2"
+doi: "10.5281/zenodo.25273229"
 date-released: "2026-12-16"
 license: MIT
 url: "https://github.com/Sharizilla/CARAT-PQ"
 repository-code: "https://github.com/Sharizilla/CARAT-PQ"
 identifiers:
   - type: doi
-    value: "10.5281/zenodo.25269960"
-    description: "Zenodo Software Archive (v1.0.1)"
+    value: "10.5281/zenodo.25273229"
+    description: "Zenodo Software Archive (v1.0.2)"
+  - type: doi
+    value: "10.5281/zenodo.25265411"
+    description: "Zenodo Software Concept DOI (All Versions)"
   - type: doi
     value: "10.5281/zenodo.25265417"
     description: "Zenodo Preprint"
