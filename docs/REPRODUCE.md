@@ -6,7 +6,9 @@
 | :--- | :--- | :--- | :--- |
 | `Level 1` — Zero-Dataset Sanity & Kernel Check | `./reproduce_all.sh --quick` | Any Linux CPU or GPU (`~20–30 s`) | C++17 `OpenMP/F16C` compile, all 25 unit tests, CLI demo, 3 SDK tutorials & `--strict` JSON/hygiene audit |
 | `Level 2` — Exact `0.00-pp` Paper Table Parity via Hugging Face | `carat-pq hub-eval --all --skip-10m` *(or `carat-pq hub-eval --all`)* | Any CPU or GPU (`~10–35 s` non-10M; `+10–25 s` for `10M`) | Pulls SHA-256-verified `.safetensors` + 12 frozen `.faiss` snapshots + 24 zero-pickle `.npz` query/qrel bundles from `Sanicee/CARAT-PQ`, matching Tables 2, 3, 4 & 6 to `0.00 pp` |
-| `Level 3` — Unattended Raw-Data Cold-Start Full Pipeline | `./reproduce_all.sh --full` | Linux + CUDA GPU (`24 GiB` VRAM recommended) | Automatically downloads raw visual/BEIR datasets & frozen foundation backbones, extracts embeddings, builds `IVF-OPQ` indices, runs all 7 benchmark ledgers & exports Hub bundles |
+| `Level 3` — Unattended Raw-Data Cold-Start Full Pipeline | `./reproduce_all.sh --full` | Linux + 24 GiB CUDA GPU (`~1.5–2 h` compute, `~30–35 GiB` disk) | Automatically downloads raw visual/BEIR datasets & frozen foundation backbones, extracts embeddings, builds `IVF-OPQ` indices, runs all 7 benchmark ledgers & exports Hub bundles |
+
+*Prerequisite: `pip install -e .` for Levels 1–2 (lightweight CPU/GPU core); `pip install -e ".[bench]"` for Level 3.*
 
 ## 1. System & Environment Requirements
 

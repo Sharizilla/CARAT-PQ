@@ -17,7 +17,9 @@ Official `carat_pq` Python SDK, `carat-pq` (`python -m carat_pq`) CLI, C++17 `Op
 | :--- | :--- | :--- |
 | `Level 1` — Zero-Dataset Code, Kernel & Audit Check | `./reproduce_all.sh --quick` | `~20 s` on any CPU/GPU: C++17 `OpenMP/F16C` compile, 25 unit tests, CLI demo, 3 SDK tutorials & `--strict` audit |
 | `Level 2` — Exact `0.00-pp` Paper Table Reproduction from Hugging Face | `carat-pq hub-eval --all --skip-10m` *(or `--all` across all 24 suites incl. `NQ-1M` & `10M`)* | `~10–35 s`: pulls SHA-256-verified `.safetensors` (23 operators covering 24 evaluation suites, as the 10M operator serves both visual & zero-shot T2I tracks) + frozen `.faiss` + zero-pickle `.npz` queries from `Sanicee/CARAT-PQ`, reproducing Tables 2/3/4/6 to `0.00 pp` |
-| `Level 3` — Unattended Raw-Data Cold-Start Full Pipeline | `./reproduce_all.sh --full` | Auto-downloads raw visual/BEIR corpora & frozen foundation backbones, builds `IVF-OPQ` indices, runs all 7 benchmark ledgers & exports checkpoints |
+| `Level 3` — Unattended Raw-Data Cold-Start Full Pipeline | `./reproduce_all.sh --full` | `~1.5–2 h` on 24 GiB CUDA GPU (`~30–35 GiB` disk): auto-downloads raw visual/BEIR corpora & frozen foundation backbones, builds `IVF-OPQ` indices, runs all 7 benchmark ledgers & exports checkpoints |
+
+*Prerequisite: `pip install -e .` for Levels 1–2 (lightweight CPU/GPU core, zero `transformers`/`huggingface_hub` dependency); `pip install -e ".[bench]"` for Level 3.*
 
 <p align="center">
   <img src="assets/fig1_overview.png" width="96%" alt="CARAT-PQ Structural Motivation and Unified Zero-Tuning Performance"/>
