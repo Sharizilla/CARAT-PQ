@@ -34,6 +34,12 @@ from .progress import (
     seed_everything,
     worker_init_fn,
 )
+from .viz import (
+    format_hub_eval_progress_line,
+    plot_demo_manifold_and_latency,
+    plot_hub_eval_parity,
+    render_hub_eval_scorecard,
+)
 
 __version__ = "1.0.2"
 
@@ -56,12 +62,16 @@ __all__ = [
     "evaluate_hub_suite",
     "evaluate_retrieval",
     "fetch_hub_manifest",
+    "format_hub_eval_progress_line",
     "fuse_hybrid_shard_scores",
     "gpu_peak_mem_mb",
     "list_hub_eval_suites",
     "list_hub_operators",
     "load_faiss_ivfpq_snapshot",
+    "plot_demo_manifold_and_latency",
+    "plot_hub_eval_parity",
     "print_stage",
+    "render_hub_eval_scorecard",
     "reset_gpu_peak_mem",
     "seed_everything",
     "worker_init_fn",

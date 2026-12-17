@@ -27,6 +27,12 @@ from . import (
     load_faiss_ivfpq_snapshot,
 )
 from .cpu_adc_kernel import get_cpu_adc_lib
+from .viz import (
+    format_hub_eval_progress_line,
+    plot_demo_manifold_and_latency,
+    plot_hub_eval_parity,
+    render_hub_eval_scorecard,
+)
 
 
 def _cmd_info(_args: argparse.Namespace) -> int:
@@ -136,17 +142,21 @@ def _cmd_demo(args: argparse.Namespace) -> int:
 
     cls_proto = rng.standard_normal((n_classes, d0)).astype(np.float32)
     cls_proto /= np.linalg.norm(cls_proto, axis=1, keepdims=True)
-    g0 = cls_proto[labels] + 0.14 * rng.standard_normal((n_docs, d0)).astype(np.float32)
+    cls_extra = rng.standard_normal((n_classes, d1)).astype(np.float32)
+    cls_extra /= np.linalg.norm(cls_extra, axis=1, keepdims=True)
+
+    g0 = cls_proto[labels] + 0.16 * rng.standard_normal((n_docs, d0)).astype(np.float32)
     g0 /= np.linalg.norm(g0, axis=1, keepdims=True)
 
     w_lift = rng.standard_normal((d1, d0)).astype(np.float32) * (1.0 / np.sqrt(d0))
-    bias_cone = rng.standard_normal((1, d1)).astype(np.float32) * 0.08
-    g1_oracle = np.tanh(g0 @ w_lift.T) + bias_cone
+    doc_cone = rng.standard_normal((1, d1)).astype(np.float32) * 0.14
+    qry_cone = -doc_cone  # Asymmetric query-vs-gallery modality / instruction-prefix cone offset (Theorem 1b)
+    g1_oracle = 0.78 * np.tanh(g0 @ w_lift.T) + 0.35 * cls_extra[labels] + doc_cone
     g1_oracle /= np.linalg.norm(g1_oracle, axis=1, keepdims=True)
 
-    q0_src = cls_proto[q_labels] + 0.14 * rng.standard_normal((n_q, d0)).astype(np.float32)
+    q0_src = cls_proto[q_labels] + 0.16 * rng.standard_normal((n_q, d0)).astype(np.float32)
     q0_src /= np.linalg.norm(q0_src, axis=1, keepdims=True)
-    q1 = np.tanh(q0_src @ w_lift.T) + bias_cone
+    q1 = 0.78 * np.tanh(q0_src @ w_lift.T) + 0.35 * cls_extra[q_labels] + qry_cone
     q1 /= np.linalg.norm(q1, axis=1, keepdims=True)
 
     cal_idx = rng.choice(n_docs, size=n_cal, replace=False)
@@ -160,27 +170,38 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     metrics = evaluate_retrieval(ids_cpu, query_labels=q_labels, gallery_labels=labels)
     prof = tr.profile_cpu_breakdown(q1, topk=100, nprobe=8)
 
-    print(
-        json.dumps(
-            {
-                "demo": f"Synthetic Cross-Model Upgrade ({d0}-D IVF32-OPQ16 -> {d1}-D Native Queries)",
-                "ntotal": n_docs,
-                "n_cal": n_cal,
-                "index_bytes_written": 0,
-                "fit_seconds": round(float(tr.fit_stats["fit_seconds"]), 4),
-                "metadata_mb_fp16": round(float(tr.fit_stats["metadata_mb_active"]), 3),
-                "cpu_qps": round(float(stats_cpu["qps"]), 1),
-                "R@1": round(float(metrics["R@1"]), 2),
-                "mAP@100": round(float(metrics["mAP@100"]), 2),
-                "cpu_stage_us_per_query": {
-                    "route_us": round(prof["route_us_per_query"], 2),
-                    "single_table_us": round(prof["table_us_per_query"], 2),
-                    "adc_norm_scan_us": round(prof["scan_us_per_query"], 2),
-                },
-            },
-            indent=2,
+    out_obj = {
+        "demo": f"Synthetic Cross-Model Upgrade ({d0}-D IVF32-OPQ16 -> {d1}-D Native Queries)",
+        "ntotal": n_docs,
+        "n_cal": n_cal,
+        "index_bytes_written": 0,
+        "fit_seconds": round(float(tr.fit_stats["fit_seconds"]), 4),
+        "metadata_mb_fp16": round(float(tr.fit_stats["metadata_mb_active"]), 3),
+        "cpu_qps": round(float(stats_cpu["qps"]), 1),
+        "R@1": round(float(metrics["R@1"]), 2),
+        "mAP@100": round(float(metrics["mAP@100"]), 2),
+        "cpu_stage_us_per_query": {
+            "route_us": round(prof["route_us_per_query"], 2),
+            "single_table_us": round(prof["table_us_per_query"], 2),
+            "adc_norm_scan_us": round(prof["scan_us_per_query"], 2),
+        },
+    }
+    if getattr(args, "plot", None):
+        saved_plot = plot_demo_manifold_and_latency(
+            g0=g0,
+            g1_oracle=g1_oracle,
+            q1=q1,
+            labels=labels,
+            q_labels=q_labels,
+            cal_idx=cal_idx,
+            snap=snap,
+            tr=tr,
+            carat_metrics=metrics,
+            stage_prof=prof,
+            out_path=args.plot,
         )
-    )
+        out_obj["plot_saved_to"] = str(saved_plot)
+    print(json.dumps(out_obj, indent=2))
     return 0
 
 
@@ -333,7 +354,8 @@ def _cmd_hub_eval(args: argparse.Namespace) -> int:
 
     results = []
     max_diff_prim = 0.0
-    for target in targets:
+    show_table = not bool(getattr(args, "no_table", False))
+    for idx, target in enumerate(targets, 1):
         res = evaluate_hub_suite(
             target,
             repo_id=args.repo_id,
@@ -347,6 +369,19 @@ def _cmd_hub_eval(args: argparse.Namespace) -> int:
         )
         max_diff_prim = max(max_diff_prim, float(res["abs_diff_vs_paper_primary"]))
         results.append(res)
+        if show_table:
+            sys.stderr.write(format_hub_eval_progress_line(idx, len(targets), res) + "\n")
+            sys.stderr.flush()
+
+    if show_table and len(results) > 1:
+        render_hub_eval_scorecard(results, norm_lut_dtype=args.dtype, stream=sys.stderr)
+
+    saved_plot: Optional[Path] = None
+    if getattr(args, "plot", None):
+        saved_plot = plot_hub_eval_parity(results, args.plot)
+        if show_table:
+            sys.stderr.write(f"[Plot Saved] {saved_plot}\n")
+            sys.stderr.flush()
 
     payload = (
         {
@@ -360,6 +395,8 @@ def _cmd_hub_eval(args: argparse.Namespace) -> int:
         if args.all or len(results) > 1
         else {"status": "ok", "repo_id": args.repo_id, **results[0]}
     )
+    if saved_plot is not None:
+        payload["plot_saved_to"] = str(saved_plot)
     print(json.dumps(payload, indent=2))
     return 0
 
@@ -375,6 +412,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_demo = sub.add_parser("demo", help="Run a self-contained zero-dataset cross-model upgrade demo")
     p_demo.add_argument("--seed", type=int, default=42, help="Random seed")
+    p_demo.add_argument(
+        "--plot",
+        default=None,
+        help="Optional output .png/.pdf path to render a 3-panel manifold lifting, Q2L cone-drift & µs latency diagnostic chart",
+    )
 
     p_cal = sub.add_parser("calibrate", help="Calibrate a CARAT-PQ .safetensors operator on a frozen .faiss index")
     p_cal.add_argument("--faiss-index", required=True, help="Path to frozen legacy FAISS IVF-PQ/OPQ index")
@@ -481,6 +523,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_he.add_argument("--threads", type=int, default=0, help="OpenMP threads for CPU search (0 = all cores)")
     p_he.add_argument("--cache-dir", default=None, help="Optional local cache directory")
     p_he.add_argument("--endpoint", default=None, help="Optional Hugging Face Hub endpoint override")
+    p_he.add_argument(
+        "--plot",
+        default=None,
+        help="Optional output .png/.pdf path to render a 2-panel paper-table parity (y=x) & QPS throughput figure",
+    )
+    p_he.add_argument(
+        "--no-table",
+        action="store_true",
+        help="Suppress live stderr progress lines and aligned ASCII summary scorecard",
+    )
 
     return parser
 

@@ -4,7 +4,7 @@
 
 | Reproducibility Tier | Entry Command | Hardware & Expected Time | Verification Target |
 | :--- | :--- | :--- | :--- |
-| `Level 1` — Zero-Dataset Sanity & Kernel Check | `./reproduce_all.sh --quick` | Any Linux CPU or GPU (`~20–30 s`) | C++17 `OpenMP/F16C` compile, all 25 unit tests, CLI demo, 3 SDK tutorials & `--strict` JSON/hygiene audit |
+| `Level 1` — Zero-Dataset Sanity & Kernel Check | `./reproduce_all.sh --quick` | Any Linux CPU or GPU (`~20–30 s`) | C++17 `OpenMP/F16C` compile, all 26 unit tests, CLI demo, 3 SDK tutorials & `--strict` JSON/hygiene audit *(run `./reproduce_all.sh --plots` to render all 7 paper figures as 300-DPI PNG + PDF in `~3 s`)* |
 | `Level 2` — Exact `0.00-pp` Paper Table Parity via Hugging Face | `carat-pq hub-eval --all --skip-10m` *(or `carat-pq hub-eval --all`)* | Any CPU or GPU (`~10–35 s` non-10M; `+10–25 s` for `10M`) | Pulls SHA-256-verified `.safetensors` + 12 frozen `.faiss` snapshots + 24 zero-pickle `.npz` query/qrel bundles from `Sanicee/CARAT-PQ`, matching Tables 2, 3, 4 & 6 to `0.00 pp` |
 | `Level 3` — Unattended Raw-Data Cold-Start Full Pipeline | `./reproduce_all.sh --full` | Linux + 24 GiB CUDA GPU (`~1.5–2 h` compute, `~30–35 GiB` disk) | Automatically downloads raw visual/BEIR datasets & frozen foundation backbones, extracts embeddings, builds `IVF-OPQ` indices, runs all 7 benchmark ledgers & exports Hub bundles |
 
@@ -24,10 +24,15 @@ pip install -r requirements.txt && pip install -e .
 
 ## 2. Fast Zero-Dataset Verification (~20–30 Seconds, CPU or GPU)
 
-Run the unified verification driver to validate the C++17 `OpenMP/F16C` compiler toolchain, all 25 unit tests, both `carat-pq` and `python -m carat_pq` CLIs, all 3 runnable `examples/*.py` tutorials, and the pure-stdlib `--strict` JSON/hygiene auditor:
+Run the unified verification driver to validate the C++17 `OpenMP/F16C` compiler toolchain, all 26 unit tests, both `carat-pq` and `python -m carat_pq` CLIs, all 3 runnable `examples/*.py` tutorials, and the pure-stdlib `--strict` JSON/hygiene auditor:
 
 ```bash
 ./reproduce_all.sh --quick
+
+# Optional (~3 s, requires matplotlib): render all 7 paper figures (300-DPI PNG + vector PDF) into outputs/figures/
+# plus a 3-panel manifold lifting, Q2L cone-drift & microsecond stage-breakdown diagnostic chart:
+./reproduce_all.sh --plots
+carat-pq demo --plot outputs/figures/demo_manifold_diagnostic.png
 ```
 
 ### 2.1 Five-Second Hugging Face Pre-Calibrated Operator Audit (Zero Datasets Required)
@@ -72,8 +77,8 @@ carat-pq hub-eval nq1m_minilm_l6_384_to_e5_large_1024               # Table 6: N
 carat-pq hub-eval prod10m_clip_b16_to_siglip2_b16                   # Table 4: mAP@100 = 36.47%, R@1   = 79.88% (diff = 0.00)
 carat-pq hub-eval prod10m_t2i_clip_b16_to_siglip2_b16               # Table 4: mAP@100 = 32.21%, R@10  = 54.09% (diff = 0.00)
 
-# Reproduce all 22 non-10M paper suites in one command (~15-35 s), or all 24 suites including 10M (`--all`):
-carat-pq hub-eval --all --skip-10m
+# Reproduce all 22 non-10M paper suites in one command (~15-35 s, prints live aligned scorecard & optional y=x parity plot), or all 24 suites (`--all`):
+carat-pq hub-eval --all --skip-10m --plot outputs/figures/hub_eval_parity.png
 carat-pq hub-eval --all --domain nq
 ```
 

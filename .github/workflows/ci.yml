@@ -27,7 +27,7 @@ jobs:
           python -m pip install "numpy>=1.24.0" "faiss-cpu>=1.8.0" "safetensors>=0.4.0" "PyYAML>=6.0" "tqdm>=4.65.0"
           python -m pip install --no-deps .
 
-      - name: Run 25/25 mathematical, hardware-FP16, Hub, hub-eval, config, progress, CLI, packaging & hygiene unit tests
+      - name: Run 26/26 mathematical, hardware-FP16, Hub, hub-eval, visualization, config, progress, CLI, packaging & hygiene unit tests
         run: |
           python -m unittest discover -s tests -v
 

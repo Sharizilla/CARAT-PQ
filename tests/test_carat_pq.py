@@ -1534,6 +1534,106 @@ class TestCARATPQInvariants(unittest.TestCase):
                     else:
                         os.environ[k] = v
 
+    def test_reproduction_visualization_scorecard_and_plots(self) -> None:
+        from contextlib import redirect_stderr, redirect_stdout
+        import importlib.util
+        import io
+        import json
+
+        from carat_pq import format_hub_eval_progress_line, plot_hub_eval_parity, render_hub_eval_scorecard
+        from carat_pq.cli import main as cli_main
+
+        mock_results = [
+            {
+                "eval_id": "beir_scifact_minilm_l6_384_to_e5_large_1024",
+                "paper_table": "Table 2",
+                "backend": "cpu",
+                "norm_lut_dtype": "fp32",
+                "sha256_verified": True,
+                "zero_pickle_verified": True,
+                "primary_metric": "NDCG@10",
+                "measured_primary": 54.12,
+                "paper_table_primary": 54.12,
+                "abs_diff_vs_paper_primary": 0.0,
+                "secondary_metric": "R@100",
+                "measured_secondary": 88.67,
+                "paper_table_secondary": 88.67,
+                "abs_diff_vs_paper_secondary": 0.0,
+                "qps": 18420.5,
+            },
+            {
+                "eval_id": "mscoco23k_t2i_clip_b16_to_siglip2_b16",
+                "paper_table": "Table 3",
+                "backend": "cpu",
+                "norm_lut_dtype": "fp32",
+                "sha256_verified": True,
+                "zero_pickle_verified": True,
+                "primary_metric": "mAP@100",
+                "measured_primary": 33.55,
+                "paper_table_primary": 33.55,
+                "abs_diff_vs_paper_primary": 0.0,
+                "secondary_metric": "R@1",
+                "measured_secondary": 22.09,
+                "paper_table_secondary": 22.09,
+                "abs_diff_vs_paper_secondary": 0.0,
+                "qps": 21350.0,
+            },
+        ]
+
+        pline = format_hub_eval_progress_line(1, 2, mock_results[0])
+        self.assertIn("PASS (0.00 pp)", pline)
+        self.assertNotIn("\r", pline)
+
+        sbuf = io.StringIO()
+        table_txt = render_hub_eval_scorecard(mock_results, norm_lut_dtype="fp32", stream=sbuf)
+        self.assertIn("CARAT-PQ Paper Reproduction Scorecard", table_txt)
+        self.assertIn("2/2 suites at 0.00 pp exact match", table_txt)
+        self.assertNotIn("\r", table_txt)
+
+        has_mpl = importlib.util.find_spec("matplotlib") is not None
+        with tempfile.TemporaryDirectory() as tmpd:
+            tdir = Path(tmpd)
+            parity_png = tdir / "parity.png"
+            demo_png = tdir / "demo_diag.png"
+            fig_dir = tdir / "paper_figs"
+
+            if has_mpl:
+                out_p = plot_hub_eval_parity(mock_results, parity_png, dpi=120)
+                self.assertTrue(out_p.is_file())
+                self.assertEqual(out_p.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+
+                out_buf = io.StringIO()
+                err_buf = io.StringIO()
+                with redirect_stdout(out_buf), redirect_stderr(err_buf):
+                    rc_demo = cli_main(["demo", "--seed", "42", "--plot", str(demo_png)])
+                self.assertEqual(rc_demo, 0)
+                demo_json = json.loads(out_buf.getvalue())
+                self.assertEqual(demo_json["plot_saved_to"], str(demo_png))
+                self.assertEqual(demo_png.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(ROOT / "scripts" / "generate_paper_assets.py"),
+                        "--fig-dir",
+                        str(fig_dir),
+                        "--export-png",
+                        "--png-dpi",
+                        "120",
+                        "--skip-tables",
+                        "--skip-assets-mirror",
+                    ],
+                    cwd=str(ROOT),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(len(list(fig_dir.glob("*.pdf"))), 7)
+                self.assertEqual(len(list(fig_dir.glob("*.png"))), 7)
+            else:
+                with self.assertRaises(RuntimeError):
+                    plot_hub_eval_parity(mock_results, parity_png)
+
 
 if __name__ == "__main__":
     unittest.main()

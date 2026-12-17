@@ -16,6 +16,7 @@ cache/
 checkpoints/
 paper/
 data/
+outputs/figures/
 
 # OS / Editor
 .DS_Store

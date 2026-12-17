@@ -2,8 +2,9 @@
 # Unified Verification & Reproduction Driver for CARAT-PQ
 # Usage:
 #   ./reproduce_all.sh --quick      # (Default) ~25s verification: env check, unit tests, CLI demo, 3 examples & --strict audit
+#   ./reproduce_all.sh --plots      # ~3s visualization: render all 7 paper figures (300-DPI PNG + vector PDF) into outputs/figures/
 #   ./reproduce_all.sh --theorems   # Numerical tightness verification of Theorems 1-3 & Proposition 1 (auto-extracts cache if empty)
-#   ./reproduce_all.sh --full       # Full end-to-end IEEE TKDE paper benchmark reproduction pipeline
+#   ./reproduce_all.sh --full       # Full end-to-end IEEE TKDE paper benchmark reproduction + figure export pipeline
 
 set -euo pipefail
 
@@ -32,6 +33,11 @@ case "${MODE}" in
     echo "=== [5/5] Running Pure-Stdlib Zero-Dependency Strict JSON & Hygiene Auditor ==="
     "${PYTHON_BIN}" -I scripts/audit_paper_numbers.py --strict
     echo "=== [PASS] CARAT-PQ Quick Verification Completed Cleanly ==="
+    ;;
+
+  --plots)
+    echo "=== Rendering All 7 Publication Figures (300-DPI PNG + Vector PDF) into outputs/figures/ ==="
+    "${PYTHON_BIN}" -u scripts/generate_paper_assets.py --fig-dir outputs/figures --export-png --skip-tables --skip-assets-mirror
     ;;
 
   --theorems)
@@ -68,12 +74,13 @@ case "${MODE}" in
     "${PYTHON_BIN}" -u benchmarks/run_nq1m_fp16_ood_plateaus.py
     "${PYTHON_BIN}" -u scripts/export_hf_operators.py
     "${PYTHON_BIN}" -u scripts/export_hf_eval_bundles.py
+    "${PYTHON_BIN}" -u scripts/generate_paper_assets.py --fig-dir outputs/figures --export-png --skip-tables --skip-assets-mirror
     "${PYTHON_BIN}" -I scripts/audit_paper_numbers.py --strict
-    echo "=== [PASS] Full CARAT-PQ Paper Benchmark Reproduction Completed ==="
+    echo "=== [PASS] Full CARAT-PQ Paper Benchmark Reproduction & Figure Export Completed ==="
     ;;
 
   *)
-    echo "Usage: $0 [--quick | --theorems | --full]"
+    echo "Usage: $0 [--quick | --plots | --theorems | --full]"
     exit 1
     ;;
 esac

@@ -65,9 +65,21 @@ def _clean_ax(ax: plt.Axes) -> None:
     ax.grid(True, linestyle="--", linewidth=0.4, alpha=0.45)
 
 
-def generate_figures(D: Dict[str, Any]) -> None:
-    FIG_DIR.mkdir(parents=True, exist_ok=True)
+def generate_figures(
+    D: Dict[str, Any],
+    *,
+    fig_dir: Path = FIG_DIR,
+    export_png: bool = False,
+    png_dpi: int = 300,
+    mirror_readme_assets: bool = True,
+) -> None:
+    fig_dir.mkdir(parents=True, exist_ok=True)
     g1, g2, g3, thm, p23, bp = D["g1"], D["g2"], D["g3"], D["thm"], D["p23"], D["bp"]
+
+    def _save_fig(fig_obj: plt.Figure, stem: str) -> None:
+        fig_obj.savefig(fig_dir / f"{stem}.pdf", bbox_inches="tight")
+        if export_png:
+            fig_obj.savefig(fig_dir / f"{stem}.png", dpi=png_dpi, bbox_inches="tight")
 
     # ---------------- Figure 1: Cone-Drift Collapse, Ablation & Cross-Domain Gains (7.16 in) ----------------
     fig, axes = plt.subplots(1, 3, figsize=(7.16, 2.28), gridspec_kw={"width_ratios": [1.02, 0.98, 1.28]})
@@ -179,9 +191,10 @@ def generate_figures(D: Dict[str, Any]) -> None:
     ax.legend(loc="upper left", frameon=True, framealpha=0.92, edgecolor="#CCCCCC", fontsize=6.0)
 
     fig.tight_layout(pad=0.5, w_pad=0.7)
-    fig.savefig(FIG_DIR / "fig1_architecture_cone_geometry.pdf", bbox_inches="tight")
-    ASSET_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(ASSET_DIR / "fig1_overview.png", dpi=240, bbox_inches="tight")
+    _save_fig(fig, "fig1_architecture_cone_geometry")
+    if mirror_readme_assets:
+        ASSET_DIR.mkdir(parents=True, exist_ok=True)
+        fig.savefig(ASSET_DIR / "fig1_overview.png", dpi=240, bbox_inches="tight")
     plt.close(fig)
 
     # ---------------- Figure 2: 10M Dual-Track System Pareto & Microsecond Breakdown (7.16 in) ----------------
@@ -272,8 +285,10 @@ def generate_figures(D: Dict[str, Any]) -> None:
     ax.legend(loc="upper left", frameon=True, framealpha=0.92, edgecolor="#CCCCCC", fontsize=5.85)
 
     fig.tight_layout(pad=0.5, w_pad=0.78)
-    fig.savefig(FIG_DIR / "fig2_10m_dual_track_pareto.pdf", bbox_inches="tight")
-    fig.savefig(ASSET_DIR / "fig2_10m_pareto.png", dpi=240, bbox_inches="tight")
+    _save_fig(fig, "fig2_10m_dual_track_pareto")
+    if mirror_readme_assets:
+        ASSET_DIR.mkdir(parents=True, exist_ok=True)
+        fig.savefig(ASSET_DIR / "fig2_10m_pareto.png", dpi=240, bbox_inches="tight")
     plt.close(fig)
 
     # ---------------- Figure 3: Consolidated Zero-Dual-Write Hybrid Ingestion (3.48 in single column) ----------------
@@ -309,7 +324,7 @@ def generate_figures(D: Dict[str, Any]) -> None:
     ax.set_title("Zero-Dual-Write Hybrid Streaming Ingestion", pad=5)
     ax.legend(loc="lower right", frameon=True, framealpha=0.93, edgecolor="#CCCCCC", fontsize=6.0)
     fig.tight_layout(pad=0.4)
-    fig.savefig(FIG_DIR / "fig3_hybrid_streaming_ingestion.pdf", bbox_inches="tight")
+    _save_fig(fig, "fig3_hybrid_streaming_ingestion")
     plt.close(fig)
 
     # ---------------- Figure 4: 4-Panel Robustness Master Figure (N_cal, Hyperparam Plateaus, OOD Cal, PQ32/64) ----------------
@@ -403,7 +418,7 @@ def generate_figures(D: Dict[str, Any]) -> None:
     ax.legend(loc="upper left", frameon=True, framealpha=0.92, edgecolor="#CCCCCC", fontsize=5.7)
 
     fig.tight_layout(pad=0.45, w_pad=0.62)
-    fig.savefig(FIG_DIR / "fig4_sensitivity_and_quantizers.pdf", bbox_inches="tight")
+    _save_fig(fig, "fig4_sensitivity_and_quantizers")
     plt.close(fig)
 
     # ---------------- Supplementary Figure S-1: Theorem Tightness Witnesses (7.16 in) ----------------
@@ -454,7 +469,7 @@ def generate_figures(D: Dict[str, Any]) -> None:
     ax.set_title(f"(c) Thm. 3 ({t3['empty_cells_count']}/{t3['n_cells']} Empty Cells)", pad=5)
 
     fig.tight_layout(pad=0.5, w_pad=0.78)
-    fig.savefig(FIG_DIR / "fig_s1_theorem_witnesses.pdf", bbox_inches="tight")
+    _save_fig(fig, "fig_s1_theorem_witnesses")
     plt.close(fig)
 
     # ---------------- Supplementary Figure S-2: 1M Visual & T2I Routing Sweeps (7.16 in) ----------------
@@ -490,7 +505,7 @@ def generate_figures(D: Dict[str, Any]) -> None:
     ax.legend(loc="upper left", frameon=True, framealpha=0.92, edgecolor="#CCCCCC", fontsize=6.0, ncol=2, columnspacing=0.75)
 
     fig.tight_layout(pad=0.5, w_pad=0.9)
-    fig.savefig(FIG_DIR / "fig_s2_1m_routing_sweeps.pdf", bbox_inches="tight")
+    _save_fig(fig, "fig_s2_1m_routing_sweeps")
     plt.close(fig)
 
     # ---------------- Supplementary Figure S-3: Complete 4-Parameter Continuous Sensitivity Curves (7.16 in) ----------------
@@ -536,7 +551,7 @@ def generate_figures(D: Dict[str, Any]) -> None:
         borderpad=0.24,
     )
     fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.90), pad=0.35, w_pad=0.55)
-    fig.savefig(FIG_DIR / "fig_s3_hyperparam_plateaus.pdf", bbox_inches="tight")
+    _save_fig(fig, "fig_s3_hyperparam_plateaus")
     plt.close(fig)
 
 
@@ -1067,14 +1082,52 @@ def generate_tables(D: Dict[str, Any]) -> None:
 
 
 def main() -> None:
+    global TAB_DIR
     parser = argparse.ArgumentParser(
-        description="Deterministically generate all 11 IEEE TKDE LaTeX tables and 7 vector PDF figures from outputs/*.json."
+        description="Deterministically generate all 11 IEEE TKDE LaTeX tables and 7 vector PDF (+ optional PNG) figures from outputs/*.json."
     )
-    _ = parser.parse_args()
+    parser.add_argument(
+        "--fig-dir",
+        type=Path,
+        default=FIG_DIR,
+        help="Output directory for the 7 figures (default: paper/figures).",
+    )
+    parser.add_argument(
+        "--tab-dir",
+        type=Path,
+        default=TAB_DIR,
+        help="Output directory for the 11 LaTeX tables (default: paper/tables).",
+    )
+    parser.add_argument(
+        "--export-png",
+        action="store_true",
+        help="Also export 300-DPI raster PNG previews alongside all 7 vector PDF figures.",
+    )
+    parser.add_argument("--png-dpi", type=int, default=300, help="Raster DPI when --export-png is set (default: 300).")
+    parser.add_argument("--skip-tables", action="store_true", help="Generate figures only without writing LaTeX tables.")
+    parser.add_argument(
+        "--skip-assets-mirror",
+        action="store_true",
+        help="Do not overwrite tracked README preview images in assets/.",
+    )
+    args = parser.parse_args()
+    TAB_DIR = args.tab_dir
     data = _load_all_jsons()
-    generate_figures(data)
-    generate_tables(data)
-    print(f"[Assets OK] Generated 7 vector PDF figures in {FIG_DIR} and 11 LaTeX tables in {TAB_DIR}")
+    generate_figures(
+        data,
+        fig_dir=args.fig_dir,
+        export_png=bool(args.export_png),
+        png_dpi=int(args.png_dpi),
+        mirror_readme_assets=not bool(args.skip_assets_mirror),
+    )
+    if not args.skip_tables:
+        generate_tables(data)
+        print(
+            f"[Assets OK] Generated 7 PDF{' + 7 PNG' if args.export_png else ''} figures in {args.fig_dir} "
+            f"and 11 LaTeX tables in {TAB_DIR}"
+        )
+    else:
+        print(f"[Figures OK] Generated 7 PDF{' + 7 PNG' if args.export_png else ''} figures in {args.fig_dir}")
 
 
 if __name__ == "__main__":
